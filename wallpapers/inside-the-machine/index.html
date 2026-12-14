@@ -19,7 +19,7 @@
 (() => {
 'use strict';
 
-// ---------- Settings (GitWall / Lively properties) ----------
+// ---------- Settings (gitwall / Lively properties) ----------
 const S = { fps: 30, activity: 1, fanSpeed: 1, rgb: true, rgbMode: 0, labels: true };
 const RGB_HUES = [null, 186, 275, 0, 135]; // rainbow, cyan, purple, red, green
 
@@ -194,7 +194,7 @@ function drawBoard() {
   c.fillStyle = metal(c, io.x, io.y, io.w, io.h, 0.38); rect(c, io.x, io.y, io.w, io.h, 10); c.fill();
   c.strokeStyle = 'rgba(255,255,255,.1)'; c.stroke();
   for (let i = 0; i < 9; i++) { c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 3; c.beginPath(); c.moveTo(io.x + 30, io.y + 60 + i * 34); c.lineTo(io.x + io.w - 30, io.y + 30 + i * 34); c.stroke(); }
-  text(c, 'GITWALL', io.x + io.w / 2, io.y + io.h - 24, 18, 'rgba(255,255,255,.35)', 'center');
+  text(c, 'gitwall', io.x + io.w / 2, io.y + io.h - 24, 18, 'rgba(255,255,255,.35)', 'center');
 
   // VRM heatsinks + chokes
   const v1 = part('vrm'), v2 = part('vrm2');

@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-//! GitWall: a small live wallpaper player for Windows.
+//! gitwall: a small live wallpaper player for Windows.
 mod app;
 mod calendar;
 mod config;
@@ -25,10 +25,10 @@ fn main() {
     }
     let background = std::env::args().any(|a| a == system::BACKGROUND_FLAG);
 
-    // Our own pages and the WebView2 profile live in %LOCALAPPDATA%\GitWall. The profile is
+    // Our own pages and the WebView2 profile live in %LOCALAPPDATA%\gitwall. The profile is
     // cleared on start so an updated wallpaper is never served from an old cache.
     let data_dir =
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("GitWall");
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("gitwall");
     let web_dir = data_dir.join("web");
     let _ = std::fs::remove_dir_all(data_dir.join("WebView2"));
     let _ = std::fs::create_dir_all(&web_dir);
@@ -58,7 +58,7 @@ fn main() {
     }));
 
     let cfg = config::Config::load();
-    let open = MenuItem::new("Open GitWall", true, None);
+    let open = MenuItem::new("Open gitwall", true, None);
     let pause = CheckMenuItem::new("Pause", true, cfg.paused, None);
     let reload = MenuItem::new("Reload wallpapers", true, None);
     let quit = MenuItem::new("Quit", true, None);
@@ -66,7 +66,7 @@ fn main() {
     let mut tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip(format!("GitWall {VERSION}"))
+        .with_tooltip(format!("gitwall {VERSION}"))
         .with_icon(Icon::from_resource(1, Some((32, 32))).expect("app icon"))
         .build()
         .ok();

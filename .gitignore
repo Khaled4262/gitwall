@@ -3,7 +3,7 @@
 /dist
 
 # A local copy of the app, and files it writes next to the exe
-/GitWall
+/gitwall
 gitwall-settings.json
 gitwall-log.txt
 

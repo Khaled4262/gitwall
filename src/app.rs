@@ -117,9 +117,9 @@ impl App {
         self.write_log();
     }
 
-    /// `gitwall-log.txt` next to the exe: what GitWall found, to help with display problems.
+    /// `gitwall-log.txt` next to the exe: what gitwall found, to help with display problems.
     fn write_log(&self) {
-        let mut log = format!("GitWall {VERSION}\n");
+        let mut log = format!("gitwall {VERSION}\n");
         log += &self.desktop.as_ref().map_or("desktop: not found".into(), Desktop::describe);
         for s in &self.screens {
             let (m, got) = (s.monitor.rect, s.host.screen_rect());
@@ -269,7 +269,7 @@ impl App {
         }
         let (w, h) = (400.0, 660.0);
         let mut builder = WindowBuilder::new()
-            .with_title("GitWall")
+            .with_title("gitwall")
             .with_resizable(false)
             .with_inner_size(LogicalSize::new(w, h))
             .with_window_icon(Icon::from_resource(1, None).ok());
@@ -380,7 +380,7 @@ impl App {
         for file in dialog.pick_files().unwrap_or_default() {
             if let Err(e) = library::import(&file) {
                 rfd::MessageDialog::new()
-                    .set_title("GitWall")
+                    .set_title("gitwall")
                     .set_description(format!("Couldn't add {}: {e}", file.display()))
                     .show();
             }

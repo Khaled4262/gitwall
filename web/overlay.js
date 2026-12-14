@@ -52,6 +52,8 @@
   }
 
   const day = d => d.toDateString();
+  // A date without a time ("2026-12-11") means that day here, not midnight UTC.
+  const at = s => new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T00:00' : s);
   function render() {
     if (!root) return;
     const o = GW.o, now = new Date();
@@ -65,7 +67,7 @@
 
   function calendar(now, events) {
     const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
-    const evDays = new Set(events.map(e => day(new Date(e.start))));
+    const evDays = new Set(events.map(e => day(at(e.start))));
     const first = new Date(now.getFullYear(), now.getMonth(), 1);
     const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     let h = `<div class="month">${now.toLocaleDateString([], { month: 'long', year: 'numeric' })}</div><div class="grid">`;
@@ -77,9 +79,13 @@
       h += `<span class="${cls}">${d}</span>`;
     }
     h += '</div><div class="list">';
-    const up = events.filter(e => new Date(e.end || e.start) >= now).slice(0, 5);
+    const up = events.filter(e => {
+      const end = at(e.end || e.start);
+      if (e.allDay && !e.end) end.setDate(end.getDate() + 1); // lasts the whole day
+      return end > now;
+    }).slice(0, 5);
     h += up.length ? up.map(e => {
-      const s = new Date(e.start);
+      const s = at(e.start);
       const when = day(s) === day(now) ? (e.allDay ? 'Today' : s.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
                                         : s.toLocaleDateString([], { weekday: 'short', day: 'numeric' });
       return `<div><i>${esc(when)}</i>${esc(e.title)}</div>`;

@@ -1,11 +1,11 @@
-GitWall - live wallpapers for Windows 10/11
+gitwall - live wallpapers for Windows 10/11
 
-Start:   double-click GitWall.exe. It adds itself to the Start menu; the panel can also
+Start:   double-click gitwall.exe. It adds itself to the Start menu; the panel can also
          put a shortcut on your desktop.
-Panel:   open GitWall from the Start menu, the desktop shortcut or the tray icon (by the clock).
+Panel:   open gitwall from the Start menu, the desktop shortcut or the tray icon (by the clock).
 Switch:  in the panel, pick a display at the top (if you have several), then click a wallpaper.
 Quit:    right-click the tray icon > Quit.
-Update:  run the new GitWall.exe; it replaces the running copy by itself.
+Update:  run the new gitwall.exe; it replaces the running copy by itself.
 
 The panel lets you pick a wallpaper per display, add your own (Lively .zip wallpapers,
 .html pages, videos, pictures or a website), and set frame rate, brightness, desktop icons,

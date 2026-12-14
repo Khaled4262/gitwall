@@ -72,3 +72,39 @@ impl Config {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::Kind;
+
+    #[test]
+    fn saved_settings_override_wallpaper_defaults() {
+        let w = Wallpaper {
+            id: "pond".into(),
+            title: "Pond".into(),
+            kind: Kind::Web,
+            url: String::new(),
+            thumb: None,
+            props: Some(serde_json::json!({
+                "fish": { "type": "slider", "value": 10 },
+                "night": { "type": "checkbox", "value": false },
+                "info": { "type": "label" }
+            })),
+        };
+        let mut cfg = Config::default();
+        cfg.props.insert("pond".into(), Map::from_iter([("fish".to_string(), Value::from(25))]));
+        let values = cfg.values(&w);
+        assert_eq!(values["fish"], 25);
+        assert_eq!(values["night"], false);
+        assert!(!values.contains_key("info"));
+    }
+
+    #[test]
+    fn missing_fields_fall_back_to_defaults() {
+        let cfg: Config = serde_json::from_str(r#"{ "fps": 60 }"#).unwrap();
+        assert_eq!(cfg.fps, 60);
+        assert!(cfg.mouse && cfg.icons && cfg.pause_on_cover);
+        assert_eq!(cfg.brightness, 1.0);
+    }
+}

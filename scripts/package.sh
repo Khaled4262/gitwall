@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Windows release and zip it into dist/GitWall-<version>.zip.
+# Build the Windows release and zip it into dist/gitwall-<version>.zip.
 # Needs: rustup target x86_64-pc-windows-gnu, mingw-w64, zip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -12,11 +12,11 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=gitwall -
 cargo build --release --target x86_64-pc-windows-gnu
 
 loader=$(find "$cargo_home/registry/src" -path '*webview2-com-sys-*/x64/WebView2Loader.dll' | sort | tail -1)
-out="dist/GitWall"
+out="dist/gitwall"
 rm -rf dist && mkdir -p "$out"
-cp target/x86_64-pc-windows-gnu/release/gitwall.exe "$out/GitWall.exe"
+cp target/x86_64-pc-windows-gnu/release/gitwall.exe "$out/gitwall.exe"
 cp "$loader" "$out/"
 printf '{\n  "events": []\n}\n' > "$out/calendar.json"
 cp scripts/release-readme.txt "$out/README.txt"
-(cd dist && zip -qr "GitWall-$version.zip" GitWall)
-echo "dist/GitWall-$version.zip"
+(cd dist && zip -qr "gitwall-$version.zip" gitwall)
+echo "dist/gitwall-$version.zip"

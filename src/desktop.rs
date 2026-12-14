@@ -63,7 +63,7 @@ pub struct Host(pub HWND);
 impl Host {
     pub fn new(rect: Rect) -> Host {
         unsafe {
-            let class = w!("GitWallHost");
+            let class = w!("gitwallHost");
             let hinstance = GetModuleHandleW(None).unwrap_or_default().into();
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(host_proc),
@@ -78,7 +78,7 @@ impl Host {
             let hwnd = CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class,
-                w!("GitWall wallpaper"),
+                w!("gitwall wallpaper"),
                 WS_POPUP | WS_CLIPCHILDREN,
                 rect.x,
                 rect.y,
@@ -183,7 +183,7 @@ impl Desktop {
             let mut origin = [POINT { x: rect.x, y: rect.y }];
             MapWindowPoints(None, Some(self.parent), &mut origin);
             let (mut x, mut y, mut w, mut h) = (origin[0].x, origin[0].y, rect.w, rect.h);
-            // When Explorer and GitWall see different DPI scales, Windows rescales the coordinates
+            // When Explorer and gitwall see different DPI scales, Windows rescales the coordinates
             // we pass. Measure where the window actually landed and correct for it.
             for _ in 0..3 {
                 let flags = SWP_NOACTIVATE | SWP_FRAMECHANGED;
@@ -288,5 +288,19 @@ pub fn restore_wallpaper() {
         let none = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
         let _ = SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(p), none);
         let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(p), none);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rect;
+
+    #[test]
+    fn rect_contains_its_edges_correctly() {
+        let second = Rect { x: 0, y: -1080, w: 1920, h: 1080 };
+        assert!(second.contains(0, -1080));
+        assert!(second.contains(1919, -1));
+        assert!(!second.contains(1920, -500));
+        assert!(!second.contains(100, 0));
     }
 }

@@ -197,3 +197,35 @@ pub fn add_url(url: &str) {
     let safe: String = host.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
     let _ = fs::write(walls_dir().join(format!("{safe}.url")), format!("[InternetShortcut]\r\nURL={url}\r\n"));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(rel: &str) -> Option<Kind> {
+        kind_url(rel).map(|(kind, _)| kind)
+    }
+
+    #[test]
+    fn local_urls_are_percent_encoded() {
+        assert_eq!(local("koi-pond/index.html"), "https://gw.example/koi-pond/index.html");
+        assert_eq!(local(r"my walls\café.mp4"), "https://gw.example/my%20walls/caf%C3%A9.mp4");
+    }
+
+    #[test]
+    fn files_map_to_the_right_kind() {
+        assert!(kind("a/index.HTML") == Some(Kind::Web));
+        assert!(kind("https://example.com") == Some(Kind::Url));
+        assert!(kind("photo.jpeg") == Some(Kind::Image));
+        assert!(kind("notes.txt").is_none());
+        let (kind, url) = kind_url("clip.webm").unwrap();
+        assert!(kind == Kind::Video);
+        assert_eq!(url, "https://app.example/player.html?src=https://gw.example/clip.webm");
+    }
+
+    #[test]
+    fn titles_come_from_file_names() {
+        assert_eq!(title_of("koi-pond"), "koi pond");
+        assert_eq!(title_of("my_beach.mp4"), "my beach");
+    }
+}
