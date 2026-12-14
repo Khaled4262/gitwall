@@ -1,0 +1,11 @@
+{
+  "koiCount": {"max": 24, "min": 1, "tick": 23, "step": 1, "text": "Number of koi", "type": "slider", "value": 9},
+  "speed": {"max": 2.5, "min": 0.3, "tick": 22, "step": 0.1, "text": "Swim speed", "type": "slider", "value": 1},
+  "lilyPads": {"type": "checkbox", "value": true, "text": "Lily pads"},
+  "petals": {"type": "checkbox", "value": true, "text": "Floating petals"},
+  "rain": {"type": "checkbox", "value": true, "text": "Random surface ripples"},
+  "caustics": {"type": "checkbox", "value": true, "text": "Light caustics"},
+  "flee": {"type": "checkbox", "value": true, "text": "Fish swim away from the mouse"},
+  "message": {"type": "dropdown", "value": 2, "text": "Double-click a lily pad to show", "items": ["A quote", "A random fact", "Either"]},
+  "fps": {"type": "dropdown", "value": 0, "text": "Frame rate cap", "items": ["30 fps (saves power)", "60 fps", "144 fps"]}
+}

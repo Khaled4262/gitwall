@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>GitWall</title><style>
+*{box-sizing:border-box}
+body{margin:0;font:13px "Segoe UI",system-ui,sans-serif;background:#16181d;color:#e8e8ea;padding:14px 16px;user-select:none}
+h1{font-size:16px;margin:0;flex:1}
+h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8b90a0;margin:18px 0 8px}
+.top{display:flex;align-items:center;gap:8px}
+button{background:#262a33;color:inherit;border:1px solid #353a46;border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover{background:#30353f}
+button.on{background:#2f6fed;border-color:#2f6fed}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:236px;overflow:auto}
+.card{border-radius:8px;overflow:hidden;background:#20232b;cursor:pointer;border:2px solid transparent;position:relative}
+.card.on{border-color:#2f6fed}
+.card .img,.card video{aspect-ratio:16/9;width:100%;display:block;object-fit:cover;background:#2a2e38 center/cover}
+.card .img{display:flex;align-items:center;justify-content:center;color:#778;font-size:11px;text-transform:uppercase}
+.card .t{padding:5px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.add{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;aspect-ratio:auto;min-height:100px;color:#9aa;border:2px dashed #353a46}
+.links{display:flex;gap:6px;margin-top:8px}
+.row{display:flex;align-items:center;justify-content:space-between;padding:7px 0}
+.seg{display:flex;gap:4px}
+.seg button{padding:4px 9px}
+input[type=range]{width:170px;accent-color:#2f6fed}
+.sw{appearance:none;width:34px;height:18px;border-radius:9px;background:#3a3f4b;position:relative;cursor:pointer;margin:0;transition:.15s}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.15s}
+.sw:checked{background:#2f6fed}.sw:checked::after{left:18px}
+details{margin-top:6px}summary{cursor:pointer;color:#8b90a0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin:12px 0 4px}
+label.p{display:block;margin:10px 0 4px;color:#aab}
+select,input[type=text]{width:100%;background:#262a33;color:inherit;border:1px solid #353a46;border-radius:4px;padding:5px}
+.muted{color:#889}
+</style></head><body>
+<div class="top"><h1>GitWall <span class="muted" id="version" style="font-size:11px;font-weight:400"></span></h1><span class="muted">Paused</span><input type="checkbox" class="sw" id="paused" onchange="opt(this)"></div>
+<div class="chips" id="displays"></div>
+
+<h2>Wallpaper</h2>
+<div id="grid"></div>
+<div class="links"><button onclick="addUrl()">+ Website</button><button onclick="send({cmd:'folder'})">Open folder</button></div>
+
+<h2>Screen</h2>
+<div class="row"><span>Frame rate</span><span class="seg" id="fps"></span></div>
+<div class="row"><span>Brightness</span><input type="range" id="brightness" min="0.1" max="1" step="0.05" oninput="send({cmd:'opt',key:'brightness',value:+this.value})"></div>
+<div class="row"><span>Desktop icons</span><input type="checkbox" class="sw" id="icons" onchange="opt(this)"></div>
+<div class="row"><span>Clock</span><input type="checkbox" class="sw" id="clock" onchange="opt(this)"></div>
+<div class="row"><span>Calendar</span><input type="checkbox" class="sw" id="calendar" onchange="opt(this)"></div>
+<div class="row"><span>Wallpaper reacts to the mouse</span><input type="checkbox" class="sw" id="mouse" onchange="opt(this)"></div>
+
+<details id="propsBox"><summary>Wallpaper settings</summary><div id="side"></div></details>
+<details><summary>More</summary>
+  <div class="row"><span>Pause behind full-screen apps</span><input type="checkbox" class="sw" id="pauseOnCover" onchange="opt(this)"></div>
+  <div class="row"><span>Pause on battery</span><input type="checkbox" class="sw" id="pauseOnBattery" onchange="opt(this)"></div>
+  <div class="row"><span>Start with Windows</span><input type="checkbox" class="sw" id="autostart" onchange="opt(this)"></div>
+  <div class="row"><span>Shortcut on the desktop</span><button onclick="send({cmd:'desktopShortcut'});this.textContent='Added'">Add</button></div>
+</details>
+<script>
+let S = null, sel = '*';
+const $ = id => document.getElementById(id);
+const send = m => window.ipc.postMessage(JSON.stringify(m));
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const opt = el => send({cmd: 'opt', key: el.id, value: el.checked});
+function addUrl() { const u = prompt('Website address'); if (u) send({cmd: 'addUrl', url: u}); }
+
+function render(state) {
+  S = state;
+  if (sel !== '*' && !S.displays.some(d => d.name === sel)) sel = '*';
+  for (const k of ['paused', 'pauseOnCover', 'pauseOnBattery', 'autostart', 'icons', 'clock', 'calendar', 'mouse']) $(k).checked = S[k];
+  $('version').textContent = 'v' + S.version;
+  if (document.activeElement !== $('brightness')) $('brightness').value = S.brightness;
+  $('fps').innerHTML = [[30, '30'], [60, '60'], [120, '120'], [0, 'Max']].map(([v, t]) =>
+    `<button class="${S.fps === v ? 'on' : ''}" onclick="send({cmd:'opt',key:'fps',value:${v}})">${t}</button>`).join('');
+  const chips = S.displays.length > 1 ? [{name: '*', label: 'All displays'}, ...S.displays] : [];
+  render.chips = chips;
+  $('displays').innerHTML = chips.map((d, i) =>
+    `<button class="${d.name === sel ? 'on' : ''}" onclick="sel=render.chips[${i}].name;render(S)">${esc(d.label)}</button>`).join('');
+  const cur = (S.displays.find(d => d.name === sel) || S.displays[0] || {}).wallpaper;
+  $('grid').innerHTML = S.wallpapers.map((w, i) => `<div class="card ${w.id === cur ? 'on' : ''}" onclick="pick(${i})">
+      ${w.kind === 'video' && w.thumb ? `<video src="${esc(w.thumb)}#t=1" muted preload="metadata"></video>`
+        : `<div class="img" style="${w.thumb ? `background-image:url('${esc(w.thumb)}')` : ''}">${w.thumb ? '' : w.kind}</div>`}
+      <div class="t" title="${esc(w.title)}">${esc(w.title)}</div></div>`).join('')
+    + `<div class="card add" onclick="send({cmd:'add'})"><b style="font-size:22px">+</b>Add files</div>`;
+  side(S.wallpapers.find(w => w.id === cur));
+}
+function pick(i) { send({cmd: 'set', display: sel, id: S.wallpapers[i].id}); }
+
+function side(w) {
+  side.w = w;
+  const P = (w && w.props) || {};
+  $('propsBox').style.display = Object.keys(P).length ? '' : 'none';
+  if (!w) return;
+  const vals = S.values[w.id] || {};
+  let h = '';
+  for (const [k, p] of Object.entries(P)) {
+    const v = vals[k] ?? p.value, id = 'p_' + k, on = `onchange="prop('${esc(k)}',this)"`;
+    switch (p.type) {
+      case 'slider': h += `<label class="p" for="${id}">${esc(p.text)} <b id="${id}_v">${v}</b></label>
+        <input type="range" style="width:100%" id="${id}" min="${p.min}" max="${p.max}" step="${p.step || 1}" value="${v}" ${on}
+          oninput="$('${id}_v').textContent=this.value">`; break;
+      case 'checkbox': h += `<div class="row"><span>${esc(p.text)}</span><input type="checkbox" class="sw" id="${id}" ${v ? 'checked' : ''} ${on}></div>`; break;
+      case 'dropdown': h += `<label class="p" for="${id}">${esc(p.text)}</label><select id="${id}" ${on}>${(p.items || []).map((t, i) =>
+          `<option value="${i}" ${i == v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; break;
+      case 'color': h += `<div class="row"><span>${esc(p.text)}</span><input type="color" id="${id}" value="${esc(v)}" ${on}></div>`; break;
+      case 'textbox': h += `<label class="p" for="${id}">${esc(p.text)}</label><input type="text" id="${id}" value="${esc(v)}" ${on}>`; break;
+      case 'button': h += `<div class="row"><button onclick="send({cmd:'prop',id:side.w.id,key:'${esc(k)}',value:true,once:true})">${esc(p.value || p.text)}</button></div>`; break;
+      case 'label': h += `<p class="muted">${esc(p.value)}</p>`; break;
+    }
+  }
+  $('side').innerHTML = h + `<p><button onclick="send({cmd:'reset',id:side.w.id})">Reset to defaults</button></p>`;
+}
+function prop(k, el) {
+  const p = side.w.props[k];
+  const value = p.type === 'checkbox' ? el.checked : (p.type === 'slider' || p.type === 'dropdown') ? +el.value : el.value;
+  send({cmd: 'prop', id: side.w.id, key: k, value});
+}
+send({cmd: 'ready'});
+</script></body></html>

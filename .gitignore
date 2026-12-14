@@ -1,0 +1,15 @@
+# Build output
+/target
+/dist
+
+# A local copy of the app, and files it writes next to the exe
+/GitWall
+gitwall-settings.json
+gitwall-log.txt
+
+# OS and editor files
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

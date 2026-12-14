@@ -1,0 +1,12 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Title": "Koi Pond",
+  "Desc": "A 2D koi pond in bright blue water. Fish swim away from the mouse; double-click a lily pad to flip it for a quote or fact.",
+  "Author": "GitWall",
+  "License": "MIT",
+  "Contact": "",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": null,
+  "IsAbsolutePath": false
+}
