@@ -120,7 +120,6 @@ fn main() {
         match event {
             TaoEvent::UserEvent(Event::Ipc(msg)) => app.handle_ipc(&msg),
             TaoEvent::UserEvent(Event::Feed(feed)) => app.handle_feed(feed),
-            TaoEvent::UserEvent(Event::ViewFailed(host)) => app.view_failed(host),
             TaoEvent::UserEvent(Event::TrayClick) => app.open_panel(target, true),
             TaoEvent::UserEvent(Event::Signal(Signal::Open)) => app.open_panel(target, false),
             TaoEvent::UserEvent(Event::Signal(Signal::Quit)) => {

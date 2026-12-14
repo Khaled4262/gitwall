@@ -31,8 +31,6 @@ pub enum Event {
     TrayClick,
     Signal(system::Signal),
     Feed(Feed),
-    /// The page on this wallpaper window crashed, hung, or lost its browser.
-    ViewFailed(isize),
 }
 
 pub type Target = EventLoopWindowTarget<Event>;
@@ -59,32 +57,6 @@ fn map_hosts(view: &WebView, web_dir: &Path) {
     }
 }
 
-/// Tell the main loop when the page's renderer or browser process exits or stops responding.
-/// The graphics process is left out: the browser restarts it, and pages redraw.
-fn watch_failures(view: &WebView, host: isize, proxy: EventLoopProxy<Event>) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    let handler = webview2_com::ProcessFailedEventHandler::create(Box::new(move |_, args| {
-        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
-        if let Some(args) = args {
-            unsafe { args.ProcessFailedKind(&mut kind)? };
-        }
-        if [
-            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
-            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
-            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
-        ]
-        .contains(&kind)
-        {
-            let _ = proxy.send_event(Event::ViewFailed(host));
-        }
-        Ok(())
-    }));
-    let mut token = 0;
-    unsafe {
-        let _ = view.webview().add_ProcessFailed(&handler, &mut token);
-    }
-}
-
 struct Screen {
     monitor: Monitor,
     // The page or the GPU drawing that shows the wallpaper. Declared before `host` so they are
@@ -101,8 +73,6 @@ struct Screen {
     asleep: bool,
     /// Live data the wallpaper wants.
     feeds: Feeds,
-    /// Its page failed: it is loaded again at the next tick.
-    failed: bool,
 }
 
 impl Screen {
@@ -221,7 +191,6 @@ impl App {
                 hidden_since: None,
                 asleep: false,
                 feeds: Feeds::default(),
-                failed: false,
             });
         }
         let problems = self.load_wallpapers();
@@ -350,7 +319,6 @@ impl App {
         if w.kind != library::Kind::Url {
             map_hosts(&view, &self.web_dir);
         }
-        watch_failures(&view, host.0.0 as isize, self.proxy.clone());
         let _ = view.load_url(&w.url);
         Some(view)
     }
@@ -482,26 +450,8 @@ impl App {
         }
     }
 
-    /// A wallpaper page failed (see `watch_failures`): load it again at the next tick, which
-    /// also keeps a page that fails at once from reloading without pause.
-    pub fn view_failed(&mut self, host: isize) {
-        for s in self.screens.iter_mut().filter(|s| s.host.0.0 as isize == host && s.view.is_some()) {
-            s.failed = true;
-        }
-    }
-
     /// Runs every 1.5 s: follows monitor changes, Explorer restarts and full-screen apps.
     pub fn tick(&mut self) {
-        if self.screens.iter().any(|s| s.failed) {
-            for s in self.screens.iter_mut().filter(|s| s.failed) {
-                s.failed = false;
-                s.unload();
-            }
-            let problems = self.load_wallpapers();
-            if !problems.is_empty() {
-                self.write_log(&problems);
-            }
-        }
         for p in self.screens.iter_mut().filter_map(|s| s.picture.as_mut()) {
             p.tick();
         }
