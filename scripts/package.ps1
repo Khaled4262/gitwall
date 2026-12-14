@@ -13,9 +13,8 @@ $env:CARGO_TARGET_DIR = 'target\package'
 try { cargo build --release; if ($LASTEXITCODE) { throw 'Build failed' } }
 finally { Remove-Item Env:RUSTFLAGS, Env:CARGO_TARGET_DIR }
 
-# Replace the last build, but keep anything else in dist, such as release notes.
 $out = 'dist\gitwall'
-Remove-Item $out, "dist\gitwall-$version.zip" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $out -ItemType Directory | Out-Null
 Copy-Item target\package\release\gitwall.exe $out
 Set-Content "$out\calendar.json" "{`r`n  `"events`": []`r`n}"

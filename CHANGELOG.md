@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to gitwall are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+The first release.
+
+### Added
+
+- Seven built-in wallpapers: Koi Pond, Inside the Machine (your PC's own CPU, graphics, memory and network use), Vinyl (shows the song playing in any app), Aurora, Tide, Fireflies and Spectrum (follows the music your PC plays).
+- Shaders (WGSL) and scenes (`scene.json` with layers, keyframes, parallax and particles) drawn by gitwall with Direct3D 12, using a few percent of one CPU core.
+- Web pages, videos, pictures, websites and Lively Wallpaper `.zip` files as wallpapers, with their settings.
+- Music-reactive wallpapers from the sound the PC plays: Lively's `--audio`, `audio(band)` in shaders and `music` in scene layers.
+- A different wallpaper on each monitor, or a new one every 15 minutes, hour or day.
+- A control panel in the tray for the frame rate, brightness, desktop icons, clock, calendar and mouse interaction.
+- Pausing behind full-screen and maximized apps, on battery, while the screen is locked and over Remote Desktop. A shader or scene hidden for 30 seconds stops using the graphics card.
+- Portable settings, saved next to `gitwall.exe`.
+- `--bench`, which measures the CPU, graphics card and memory each built-in wallpaper uses.
+- [The wallpaper formats](docs/format.md) and [a cookbook](docs/cookbook.md) for making wallpapers.
