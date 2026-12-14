@@ -15,6 +15,7 @@ The first release.
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day.
 - A control panel in the tray for the frame rate, brightness, desktop icons, clock, calendar and mouse interaction.
 - Pausing behind full-screen and maximized apps, on battery, while the screen is locked and over Remote Desktop. A shader or scene hidden for 30 seconds stops using the graphics card.
+- Web wallpapers that crash or stop responding load again by themselves.
 - Portable settings, saved next to `gitwall.exe`.
 - `--bench`, which measures the CPU, graphics card and memory each built-in wallpaper uses.
 - [The wallpaper formats](docs/format.md) and [a cookbook](docs/cookbook.md) for making wallpapers.
