@@ -1,0 +1,60 @@
+# Contributing
+
+Thanks for helping with gitwall. This page covers how changes get from an idea to a release.
+
+## Build and test
+
+You need Windows 10 or 11 and Rust with the MSVC toolchain.
+
+```
+cargo fmt --check
+cargo clippy --release --all-targets -- -D warnings
+cargo test --release
+```
+
+GitHub runs the same three checks on every push and pull request. Changes to the app also need the app check, which runs gitwall on your desktop for about two minutes (see [TESTING.md](TESTING.md)):
+
+```
+cargo build --release
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+```
+
+## Branches
+
+`main` always builds and passes its checks, and changes reach it only through pull requests.
+
+Start each piece of work on its own branch, named for what it does: `feature/rotation`, `fix/clock-drift`, `docs/cookbook`. To work on more than one branch at a time, give each its own folder with a worktree, so that their changes never mix:
+
+```
+git fetch origin
+git worktree add ..\gitwall-rotation -b feature/rotation origin/main
+```
+
+Remove the folder once the branch is merged: `git worktree remove ..\gitwall-rotation`.
+
+## Commits
+
+Each commit makes one change and leaves the build passing.
+
+- The first line says what the commit does, in at most 72 characters, starting with a verb: "Add wallpaper rotation", "Fix the clock on a second monitor".
+- After a blank line, the body says why, and anything a reviewer could not tell from the diff.
+- Stage files by name or with `git add -A`. `git commit -a` leaves out new files.
+
+## Pull requests
+
+Open the pull request against `main` and fill in its checklist. It can be merged once the checks pass, with **Create a merge commit**, which keeps each commit as written. Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for anything users will notice.
+
+## Releases
+
+1. On a branch, rename **Unreleased** in `CHANGELOG.md` to the new version and date, such as `## [0.2.0] - 2027-01-15`, and add an empty **Unreleased** above it. Set the same version in `Cargo.toml`, then run `cargo check` to update `Cargo.lock`.
+2. Go through [TESTING.md](TESTING.md) with a release build.
+3. Merge the pull request, then tag the merge commit on `main`:
+
+   ```
+   git switch main
+   git pull
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+4. GitHub builds the zip and opens a draft release with that version's changelog section and the zip's SHA-256. Check the draft, then publish it.

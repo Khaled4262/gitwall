@@ -116,6 +116,10 @@ docs/               the wallpaper formats
 scripts/            release packaging and the app check
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and propose changes, and [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
