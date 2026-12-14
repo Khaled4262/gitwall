@@ -1,0 +1,8 @@
+{
+  "Title": "Spectrum",
+  "Desc": "Bars that dance to the music playing on your PC, over a sun that swells with the bass. Drawn on the graphics card.",
+  "Author": "gitwall",
+  "License": "MIT",
+  "FileName": "shader.wgsl",
+  "Arguments": "--audio"
+}

@@ -1,10 +1,13 @@
 # Automatic part of TESTING.md: runs the release build from a fresh folder and checks that it
 # starts, fills every monitor, runs only once, passes the mouse on, pauses behind a maximized
-# window and quits cleanly. Usage, after `cargo build --release`:
+# window, plays every kind of wallpaper (shaders and scenes too), feeds live system and music
+# data, frees the graphics card while hidden, keeps its settings and quits cleanly. While the
+# screen is locked it checks that everything pauses instead of what plays.
+# Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot '..\target\release\gitwall.exe'
-if (-not (Test-Path $exe)) { throw 'Build first: cargo build --release' }
+if (-not (Test-Path $Exe)) { throw 'Build first: cargo build --release' }
 if (Get-Process gitwall -ErrorAction SilentlyContinue) { throw 'Quit gitwall (and Lively Wallpaper) first.' }
 
 Add-Type @'
@@ -16,6 +19,8 @@ public static class Win {
   [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32")] static extern bool SetProcessDPIAware();
+  [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+  public static bool Locked() { return GetForegroundWindow() == IntPtr.Zero; }
   static string Class(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
   static List<IntPtr> Find(IntPtr parent, string cls) {
     var r = new List<IntPtr>(); Each f = (h, l) => { if (Class(h) == cls) r.Add(h); return true; };
@@ -27,12 +32,70 @@ public static class Win {
   public static List<IntPtr> Hosts() { return Find(IntPtr.Zero, "gitwallHost"); }
   public static bool HasPage(IntPtr host) { return Find(host, "Chrome_RenderWidgetHostHWND").Count > 0; }
   public static bool Showing(IntPtr host) { var v = Find(host, "WRY_WEBVIEW"); return v.Count > 0 && IsWindowVisible(v[0]); }
+  [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  // A fingerprint of what the wallpaper windows show now: the sum of a grid of their pixels.
+  public static long Frame() {
+    long sum = 0;
+    foreach (var host in Hosts()) {
+      using (var b = new System.Drawing.Bitmap(640, 360)) {
+        using (var g = System.Drawing.Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(host, dc, 2); g.ReleaseHdc(dc); }
+        for (int y = 0; y < 360; y += 9) for (int x = 0; x < 640; x += 9) sum += b.GetPixel(x, y).ToArgb() & 0xFFFFFF;
+      }
+    }
+    return sum;
+  }
 }
-'@
+'@ -ReferencedAssemblies System.Drawing
 
 $failed = 0
+$skipped = $false
 function Check($name, $ok) {
     if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name" -ForegroundColor Red; $script:failed++ }
+}
+
+# Runs JavaScript in the first page whose address contains $page, through the WebView's
+# debugging port, and returns the result.
+function Invoke-Page($page, $js) {
+    $target = (Invoke-RestMethod http://127.0.0.1:9229/json) | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" } | Select-Object -First 1
+    if (-not $target) { return $null }
+    $none = [Threading.CancellationToken]::None
+    $ws = New-Object Net.WebSockets.ClientWebSocket
+    $ws.ConnectAsync([Uri]$target.webSocketDebuggerUrl, $none).Wait()
+    $call = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $js; awaitPromise = $true; returnByValue = $true } }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($call | ConvertTo-Json -Compress))
+    $ws.SendAsync([ArraySegment[byte]]$bytes, 'Text', $true, $none).Wait()
+    $buffer = New-Object byte[] 1MB
+    $reply = New-Object IO.MemoryStream
+    do {
+        $part = $ws.ReceiveAsync([ArraySegment[byte]]$buffer, $none).Result
+        $reply.Write($buffer, 0, $part.Count)
+    } until ($part.EndOfMessage)
+    $ws.Dispose()
+    ([Text.Encoding]::UTF8.GetString($reply.ToArray()) | ConvertFrom-Json).result.result.value
+}
+
+# Shows wallpaper $id on every display, then runs $js in it.
+function Test-Wallpaper($id, $page, $js) {
+    [void](Invoke-Page panel.html "send({cmd: 'ready'}); send({cmd: 'set', display: '*', id: '$id'}); 1")
+    Start-Sleep 4
+    Invoke-Page $page $js
+}
+
+function Start-Gitwall {
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9229'
+    $process = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
+    Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    Start-Sleep 8
+    $process
+}
+
+function Stop-Gitwall($process) {
+    $quit = New-Object Threading.EventWaitHandle $false, ([Threading.EventResetMode]::ManualReset), 'gitwall-quit'
+    [void]$quit.Set()
+    $exited = $process.WaitForExit(5000)
+    [void]$quit.Reset()
+    $quit.Close()
+    $exited
 }
 
 # gitwall points the Start menu shortcut and the sign-in entry at the exe it runs; put them back afterwards.
@@ -44,10 +107,9 @@ $runBackup = (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall
 $dir = Join-Path $env:TEMP 'gitwall-check'
 Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $dir -ItemType Directory | Out-Null
-Copy-Item $exe $dir
-$app = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
+Copy-Item $Exe $dir
+$app = Start-Gitwall
 try {
-    Start-Sleep 8
     Check 'starts and keeps running' (-not $app.HasExited)
     $log = Get-Content "$dir\gitwall-log.txt" -ErrorAction SilentlyContinue
     $screens = @($log | Where-Object { $_ -match ': monitor (\S+ at \S+); wallpaper window (\S+ at \S+);' } | ForEach-Object { $Matches[1] -eq $Matches[2] })
@@ -62,29 +124,135 @@ try {
     Start-Sleep 3
     Check 'a second launch does not start a second copy' ($second.HasExited -and -not $app.HasExited)
 
-    # A maximized window in its own process, so Windows lets it come to the front.
-    $showing = { @($hosts | Where-Object { [Win]::Showing($_) }).Count }
-    $before = & $showing
-    $form = "Add-Type -AssemblyName System.Windows.Forms; (New-Object Windows.Forms.Form -Property @{ Text = 'gitwall check'; WindowState = 'Maximized' }).ShowDialog()"
-    $cover = Start-Process powershell -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-Command', $form -PassThru
-    Start-Sleep 6
-    $during = & $showing
-    Stop-Process -Id $cover.Id
-    Start-Sleep 4
-    $after = & $showing
-    Write-Host "      wallpapers showing: $before before, $during with the window, $after after"
-    Check 'pauses behind a maximized window and resumes' ($during -lt $before -and $after -eq $before)
-} finally {
-    $quit = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, 'gitwall-quit')
-    [void]$quit.Set()
-    $exited = $app.WaitForExit(5000)
-    [void]$quit.Reset()
-    $quit.Close()
-    Check 'quits cleanly' $exited
+    if ([Win]::Locked()) {
+        # No one can see the screen (it is locked, or the screen saver is on): every wallpaper
+        # pauses, and a shader soon gives back the graphics card's memory. What plays, and the
+        # maximized window, can only be checked while signed in.
+        [void](Test-Wallpaper 'koi-pond' panel.html '1')
+        Check 'hides web wallpapers while the screen is locked' (-not ($hosts | Where-Object { [Win]::Showing($_) }))
+        [void](Test-Wallpaper 'aurora' panel.html '1')
+        $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
+        Check 'stops drawing shaders while the screen is locked' ($frames[0] -eq $frames[1])
+        Start-Sleep 33
+        $app.Refresh()
+        Check 'frees the graphics card while the screen is locked' ($app.PrivateMemorySize64 -lt 40MB)
+        Write-Host 'SKIP  pausing behind a maximized window, and playing each kind of wallpaper (the screen is locked)' -ForegroundColor Yellow
+        $skipped = $true
+    } else {
+        # A maximized window in its own process, so Windows lets it come to the front.
+        $form = @'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type 'using System.Runtime.InteropServices; public static class K { [DllImport("user32")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e); [DllImport("user32")] public static extern bool SetForegroundWindow(System.IntPtr h); }'
+$f = New-Object Windows.Forms.Form -Property @{ Text = 'gitwall check'; WindowState = 'Maximized' }
+# Windows lets a new window take the front only after a key press; Alt alone does nothing.
+$f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); [void][K]::SetForegroundWindow($f.Handle) })
+[void]$f.ShowDialog()
+'@
+        $form = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($form))
+        # Web wallpapers show their page window only while playing, so count those.
+        [void](Test-Wallpaper 'koi-pond' panel.html '1')
+        $showing = { @($hosts | Where-Object { [Win]::Showing($_) }).Count }
+        $before = & $showing
+        $cover = Start-Process powershell -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', $form -PassThru
+        Start-Sleep 6
+        $during = & $showing
+        Stop-Process -Id $cover.Id
+        Start-Sleep 4
+        $after = & $showing
+        Write-Host "      wallpapers showing: $before before, $during with the window, $after after"
+        Check 'pauses behind a maximized window and resumes' ($during -lt $before -and $after -eq $before)
+
+        # One wallpaper of each kind. The video is recorded on the spot by the panel's own browser.
+        $record = "new Promise(done => {
+            const c = document.createElement('canvas'), g = c.getContext('2d'), parts = [];
+            const rec = new MediaRecorder(c.captureStream(30), { mimeType: 'video/webm' });
+            rec.ondataavailable = e => parts.push(e.data);
+            rec.onstop = async () => { let s = ''; for (const b of new Uint8Array(await new Blob(parts).arrayBuffer())) s += String.fromCharCode(b); done(btoa(s)); };
+            rec.start(); let f = 0;
+            const t = setInterval(() => { g.fillStyle = 'hsl(' + f * 10 + ',80%,50%)'; g.fillRect(0, 0, 300, 150); if (++f > 40) { clearInterval(t); rec.stop(); } }, 33);
+        })"
+        [IO.File]::WriteAllBytes("$dir\wallpapers\check video.webm", [Convert]::FromBase64String((Invoke-Page panel.html $record)))
+        Copy-Item "$dir\wallpapers\koi-pond\preview.jpg" "$dir\wallpapers\check #1 picture.jpg"
+        Check 'plays a video' (Test-Wallpaper 'check video.webm' player.html "new Promise(r => setTimeout(() => { const v = document.querySelector('video'); r(v.readyState >= 2 && !v.paused) }, 1000))")
+        # A still picture is painted by gitwall itself, without a page.
+        [void](Test-Wallpaper 'check #1 picture.jpg' panel.html '1')
+        Check 'shows a picture' ([Win]::Frame() -gt 0)
+        Check 'plays a web wallpaper' ((Test-Wallpaper 'koi-pond' koi-pond "document.querySelector('canvas').width") -gt 0)
+
+        # Shader and scene wallpapers, drawn by gitwall itself: they should move, and stand still
+        # while paused.
+        [void](Test-Wallpaper 'aurora' panel.html '1')
+        $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
+        Check 'draws a shader wallpaper' ($frames[0] -gt 0 -and $frames[0] -ne $frames[1])
+        [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'paused', value: true}); 1")
+        Start-Sleep 1
+        $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
+        [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'paused', value: false}); 1")
+        Check 'stops drawing it while paused' ($frames[0] -gt 0 -and $frames[0] -eq $frames[1])
+        [void](Test-Wallpaper 'fireflies' panel.html '1')
+        $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
+        Check 'draws a scene wallpaper' ($frames[0] -gt 0 -and $frames[0] -ne $frames[1])
+
+        # Live data: system readings, and a silent song played through Windows' media controls.
+        # Gives up after 10 seconds rather than waiting for ever.
+        $reading = "new Promise(r => { setTimeout(() => r(false), 10000); const f = livelySystemInformation; livelySystemInformation = j => { f(j); r(JSON.parse(j).TotalRam > 0) } })"
+        Check 'feeds live system readings to Inside the Machine' (Test-Wallpaper 'inside-the-machine' inside-the-machine $reading)
+        Set-Content "$dir\song.ps1" @"
+`$null = [Windows.Media.Playback.MediaPlayer, Windows.Media, ContentType = WindowsRuntime]
+`$null = [Windows.Media.Core.MediaSource, Windows.Media.Core, ContentType = WindowsRuntime]
+`$null = [Windows.Media.Playback.MediaPlaybackItem, Windows.Media.Playback, ContentType = WindowsRuntime]
+`$f = [IO.File]::Create('$dir\song.wav'); `$w = New-Object IO.BinaryWriter `$f; `$n = 8000 * 60
+`$w.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); `$w.Write([int](36 + `$n * 2)); `$w.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+`$w.Write([int]16); `$w.Write([int16]1); `$w.Write([int16]1); `$w.Write([int]8000); `$w.Write([int]16000); `$w.Write([int16]2); `$w.Write([int16]16)
+`$w.Write([Text.Encoding]::ASCII.GetBytes('data')); `$w.Write([int](`$n * 2)); `$w.Write((New-Object byte[] (`$n * 2))); `$w.Close()
+`$item = New-Object Windows.Media.Playback.MediaPlaybackItem ([Windows.Media.Core.MediaSource]::CreateFromUri([Uri]'$dir\song.wav'))
+`$d = `$item.GetDisplayProperties(); `$d.Type = 'Music'; `$d.MusicProperties.Title = 'gitwall check'; `$d.MusicProperties.Artist = 'silence'
+`$item.ApplyDisplayProperties(`$d)
+`$p = New-Object Windows.Media.Playback.MediaPlayer; `$p.Volume = 0; `$p.Source = `$item; `$p.Play(); Start-Sleep 20; `$p.Dispose()
+"@
+        $hook = "livelyCurrentTrack = (f => j => { f(j); const d = JSON.parse(j); if (d && d.Title === 'gitwall check' && d.IsPlaying) window.heard = true })(livelyCurrentTrack); 1"
+        [void](Test-Wallpaper 'vinyl' vinyl $hook)
+        $song = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$dir\song.ps1" -WindowStyle Hidden -PassThru
+        Start-Sleep 6
+        Check 'shows the song Windows is playing on Vinyl' ((Invoke-Page vinyl 'window.heard === true') -eq $true)
+        Stop-Process -Id $song.Id -ErrorAction SilentlyContinue
+
+        # Hidden for long, a shader gives back the graphics card's memory, and starts again once
+        # it can be seen. The window covers the main display, so the shader goes there and the
+        # other displays show a picture, which needs no graphics card.
+        Add-Type -AssemblyName System.Windows.Forms
+        $main = [Windows.Forms.Screen]::PrimaryScreen.DeviceName.Replace('\', '\\')
+        [void](Invoke-Page panel.html "send({cmd: 'set', display: '*', id: 'check #1 picture.jpg'}); send({cmd: 'set', display: '$main', id: 'aurora'}); 1")
+        Start-Sleep 4
+        $app.Refresh()
+        $drawing = $app.PrivateMemorySize64
+        $cover = Start-Process powershell -ArgumentList '-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', $form -PassThru
+        Start-Sleep 36
+        $app.Refresh()
+        $hidden = $app.PrivateMemorySize64
+        Stop-Process -Id $cover.Id
+        Start-Sleep 4
+        $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
+        Write-Host ("      memory: {0} MB drawing, {1} MB hidden" -f [int]($drawing / 1MB), [int]($hidden / 1MB))
+        # The graphics driver keeps some of its memory until gitwall quits, so look for a drop.
+        $freed = $drawing - $hidden -gt 10MB
+        Check 'frees the graphics card behind a maximized window, then draws again' ($freed -and $frames[0] -gt 0 -and $frames[0] -ne $frames[1])
+    }
+    [void](Invoke-Page panel.html "send({cmd: 'addUrl', url: 'example.com'}); 1")
+    Check 'opens a website (needs internet)' ((Test-Wallpaper 'example.com.url' example.com 'document.title') -like '*Example*')
+
+    [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'fps', value: 60}); send({cmd: 'opt', key: 'clock', value: true}); 1")
+    Start-Sleep 1
+    Check 'quits cleanly' (Stop-Gitwall $app)
     Check 'removes its wallpaper windows' ([Win]::Hosts().Count -eq 0)
+    $app = Start-Gitwall
+    $kept = Invoke-Page panel.html "[document.getElementById('clock').checked, document.querySelector('#fps .on').textContent].join()"
+    Check 'keeps its settings and wallpaper after a restart' ($kept -eq 'true,60' -and (Invoke-Page example.com 'document.title'))
+} finally {
+    if (-not $app.HasExited) { [void](Stop-Gitwall $app) }
     if ($linkBackup) { [IO.File]::WriteAllBytes($link, $linkBackup) } else { Remove-Item $link -ErrorAction SilentlyContinue }
     if ($runBackup) { Set-ItemProperty $run gitwall $runBackup }
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
-Write-Host $(if ($failed) { "$failed check(s) failed" } else { 'All checks passed. Now go through the rest of TESTING.md.' })
+Write-Host $(if ($failed) { "$failed check(s) failed" } elseif ($skipped) { 'All other checks passed. Run it again while signed in for the skipped ones.' } else { 'All checks passed. Now go through the rest of TESTING.md.' })
 exit $failed

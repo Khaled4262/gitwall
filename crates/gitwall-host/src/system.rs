@@ -1,4 +1,5 @@
-//! Process-level Windows helpers: one running copy, shortcuts, start with Windows, battery state.
+//! Process-level Windows helpers: one running copy, shortcuts, start with Windows, battery state,
+//! and whether anyone can see the desktop.
 use std::path::PathBuf;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
@@ -97,6 +98,27 @@ pub fn create_shortcut(place: Place) -> windows::core::Result<()> {
     }
 }
 
+/// Why gitwall can't run on this PC or from this folder, in words for the user; None if it can.
+pub fn missing_requirement() -> Option<String> {
+    if wry::webview_version().is_err() {
+        return Some(
+            "gitwall needs the Microsoft Edge WebView2 Runtime. Install it from \
+             https://developer.microsoft.com/microsoft-edge/webview2 and start gitwall again."
+                .into(),
+        );
+    }
+    let dir = crate::library::root();
+    let probe = dir.join("gitwall-write-test");
+    if std::fs::write(&probe, b"").and_then(|()| std::fs::remove_file(&probe)).is_err() {
+        return Some(format!(
+            "gitwall can't save its settings in {}. Move the gitwall folder somewhere you can \
+             change files, such as Documents, and start it from there.",
+            dir.display()
+        ));
+    }
+    None
+}
+
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 pub fn autostart() -> bool {
@@ -116,6 +138,33 @@ pub fn set_autostart(on: bool) {
             key.delete_value("gitwall")
         };
     }
+}
+
+/// The screen is locked (or another user's session is showing), or the PC is being used over
+/// Remote Desktop: either way, no one sees the wallpaper.
+pub fn away() -> bool {
+    use windows::Win32::System::StationsAndDesktops::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+    if unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 {
+        return true;
+    }
+    // While locked, the desktop taking input is Winlogon's, which we may not even open.
+    let Ok(desk) = (unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_ACCESS_FLAGS(0)) }) else {
+        return true;
+    };
+    let mut name = [0u16; 32];
+    let mut len = 0;
+    let read = unsafe {
+        GetUserObjectInformationW(
+            HANDLE(desk.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr().cast()),
+            size_of_val(&name) as u32,
+            Some(&mut len),
+        )
+    };
+    let _ = unsafe { CloseDesktop(desk) };
+    read.is_ok() && !String::from_utf16_lossy(&name).trim_end_matches('\0').eq_ignore_ascii_case("Default")
 }
 
 pub fn on_battery() -> bool {

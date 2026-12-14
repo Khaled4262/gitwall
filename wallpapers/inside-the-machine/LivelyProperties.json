@@ -4,5 +4,6 @@
   "rgb": { "type": "checkbox", "value": true, "text": "RGB lighting" },
   "rgbMode": { "type": "dropdown", "value": 0, "text": "RGB color", "items": ["Rainbow", "Cyan", "Purple", "Red", "Green"] },
   "labels": { "type": "checkbox", "value": true, "text": "Show part names on hover" },
+  "readings": { "type": "checkbox", "value": true, "text": "Show live CPU, GPU, memory and network readings" },
   "fps": { "type": "dropdown", "value": 0, "text": "Frame rate cap", "items": ["30 fps (saves power)", "60 fps"] }
 }

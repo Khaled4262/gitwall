@@ -1,0 +1,413 @@
+//! The wallpaper library: the `wallpapers` folder next to the exe.
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+const VIDEO: &[&str] = &["mp4", "webm", "mkv", "mov", "m4v"];
+const IMAGE: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
+const THUMBNAILS: &[&str] = &["preview.jpg", "preview.png", "preview.gif", "thumbnail.jpg"];
+
+/// File types the "Add files" dialog accepts.
+pub fn importable() -> Vec<&'static str> {
+    [&["zip", "html", "htm", "wgsl"][..], VIDEO, IMAGE].concat()
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Web,
+    Video,
+    Image,
+    Url,
+    /// A still picture that gitwall paints itself. Animated formats are `Image`, shown by a page.
+    Picture,
+    /// A WGSL shader that gitwall draws itself.
+    Shader,
+    /// A `scene.json` that gitwall draws itself.
+    Scene,
+}
+
+#[derive(Serialize, Clone)]
+pub struct Wallpaper {
+    /// File or folder name inside `wallpapers`.
+    pub id: String,
+    pub title: String,
+    pub kind: Kind,
+    /// The address the wallpaper window loads, or for a shader, its file.
+    pub url: String,
+    pub thumb: Option<String>,
+    /// Setting definitions from `LivelyProperties.json`.
+    pub props: Option<Value>,
+    #[serde(skip)]
+    pub feeds: Feeds,
+}
+
+/// Live data a wallpaper asks for with `Arguments` in `LivelyInfo.json`, as in Lively. A shader
+/// that calls `audio(...)` and a scene with a `music` layer get the audio levels without asking.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Feeds {
+    /// `--system-information`: CPU, GPU, memory and network use.
+    pub system: bool,
+    /// `--system-nowplaying`: the playing song.
+    pub music: bool,
+    /// `--audio`: levels of the sound the PC is playing.
+    pub audio: bool,
+}
+
+impl Feeds {
+    fn new(arguments: &str, kind: Kind, file: &Path) -> Feeds {
+        let listens = || {
+            let needs = match kind {
+                Kind::Shader => "audio(",
+                Kind::Scene => "\"music\"",
+                _ => return false,
+            };
+            fs::read_to_string(file).is_ok_and(|text| text.contains(needs))
+        };
+        Feeds {
+            system: arguments.contains("--system-information"),
+            music: arguments.contains("--system-nowplaying"),
+            audio: arguments.contains("--audio") || listens(),
+        }
+    }
+}
+
+/// Folder that holds the exe, its settings and the `wallpapers` folder.
+pub fn root() -> PathBuf {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()
+}
+
+pub fn walls_dir() -> PathBuf {
+    root().join("wallpapers")
+}
+
+/// Percent-encode every byte of `text` except ASCII letters, digits and `keep`.
+fn escape(text: &str, keep: &[u8]) -> String {
+    let mut s = String::new();
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || keep.contains(&b) {
+            s.push(b as char);
+        } else {
+            s.push_str(&format!("%{b:02X}"));
+        }
+    }
+    s
+}
+
+/// `https://gw.example/...` URL for a path inside the wallpapers folder.
+fn local(rel: &str) -> String {
+    format!("https://gw.example/{}", escape(&rel.replace('\\', "/"), b"/-_.~"))
+}
+
+fn ext(p: &str) -> String {
+    Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// How to show a file, given its path inside `wallpapers` (or a web address).
+fn kind_url(rel: &str) -> Option<(Kind, String)> {
+    if rel.starts_with("http://") || rel.starts_with("https://") {
+        return Some((Kind::Url, rel.to_string()));
+    }
+    let player = |kind| Some((kind, format!("https://app.example/player.html?src={}", escape(&local(rel), b"-_.~"))));
+    match ext(rel).as_str() {
+        "html" | "htm" => Some((Kind::Web, local(rel))),
+        "wgsl" => Some((Kind::Shader, walls_dir().join(rel).to_string_lossy().into_owned())),
+        "json" if rel.ends_with("/scene.json") => {
+            Some((Kind::Scene, walls_dir().join(rel).to_string_lossy().into_owned()))
+        }
+        "url" => {
+            let text = fs::read_to_string(walls_dir().join(rel)).ok()?;
+            let url = text.lines().find_map(|l| l.trim().strip_prefix("URL="))?;
+            Some((Kind::Url, url.to_string()))
+        }
+        e if VIDEO.contains(&e) => player(Kind::Video),
+        "jpg" | "jpeg" | "png" | "bmp" => Some((Kind::Picture, walls_dir().join(rel).to_string_lossy().into_owned())),
+        e if IMAGE.contains(&e) => player(Kind::Image),
+        _ => None,
+    }
+}
+
+fn read_json(path: &Path) -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+}
+
+fn title_of(name: &str) -> String {
+    let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    stem.replace(['-', '_'], " ")
+}
+
+/// Wallpapers that ship inside the exe: (path in `wallpapers`, contents, replace on start).
+/// They are rewritten on every start so updates reach users; `quotes.js` is the user's to edit.
+const BUNDLED: &[(&str, &[u8], bool)] = &[
+    ("koi-pond/index.html", include_bytes!("../../../wallpapers/koi-pond/index.html"), true),
+    ("koi-pond/LivelyInfo.json", include_bytes!("../../../wallpapers/koi-pond/LivelyInfo.json"), true),
+    ("koi-pond/LivelyProperties.json", include_bytes!("../../../wallpapers/koi-pond/LivelyProperties.json"), true),
+    ("koi-pond/preview.jpg", include_bytes!("../../../wallpapers/koi-pond/preview.jpg"), true),
+    ("koi-pond/quotes.js", include_bytes!("../../../wallpapers/koi-pond/quotes.js"), false),
+    ("inside-the-machine/index.html", include_bytes!("../../../wallpapers/inside-the-machine/index.html"), true),
+    (
+        "inside-the-machine/LivelyInfo.json",
+        include_bytes!("../../../wallpapers/inside-the-machine/LivelyInfo.json"),
+        true,
+    ),
+    (
+        "inside-the-machine/LivelyProperties.json",
+        include_bytes!("../../../wallpapers/inside-the-machine/LivelyProperties.json"),
+        true,
+    ),
+    ("inside-the-machine/preview.jpg", include_bytes!("../../../wallpapers/inside-the-machine/preview.jpg"), true),
+    ("vinyl/index.html", include_bytes!("../../../wallpapers/vinyl/index.html"), true),
+    ("vinyl/LivelyInfo.json", include_bytes!("../../../wallpapers/vinyl/LivelyInfo.json"), true),
+    ("vinyl/LivelyProperties.json", include_bytes!("../../../wallpapers/vinyl/LivelyProperties.json"), true),
+    ("vinyl/preview.jpg", include_bytes!("../../../wallpapers/vinyl/preview.jpg"), true),
+    ("aurora/shader.wgsl", include_bytes!("../../../wallpapers/aurora/shader.wgsl"), true),
+    ("aurora/LivelyInfo.json", include_bytes!("../../../wallpapers/aurora/LivelyInfo.json"), true),
+    ("aurora/LivelyProperties.json", include_bytes!("../../../wallpapers/aurora/LivelyProperties.json"), true),
+    ("aurora/preview.jpg", include_bytes!("../../../wallpapers/aurora/preview.jpg"), true),
+    ("tide/shader.wgsl", include_bytes!("../../../wallpapers/tide/shader.wgsl"), true),
+    ("tide/LivelyInfo.json", include_bytes!("../../../wallpapers/tide/LivelyInfo.json"), true),
+    ("tide/LivelyProperties.json", include_bytes!("../../../wallpapers/tide/LivelyProperties.json"), true),
+    ("tide/preview.jpg", include_bytes!("../../../wallpapers/tide/preview.jpg"), true),
+    ("fireflies/scene.json", include_bytes!("../../../wallpapers/fireflies/scene.json"), true),
+    ("fireflies/LivelyInfo.json", include_bytes!("../../../wallpapers/fireflies/LivelyInfo.json"), true),
+    ("fireflies/far.png", include_bytes!("../../../wallpapers/fireflies/far.png"), true),
+    ("fireflies/mid.png", include_bytes!("../../../wallpapers/fireflies/mid.png"), true),
+    ("fireflies/near.png", include_bytes!("../../../wallpapers/fireflies/near.png"), true),
+    ("fireflies/preview.jpg", include_bytes!("../../../wallpapers/fireflies/preview.jpg"), true),
+    ("spectrum/shader.wgsl", include_bytes!("../../../wallpapers/spectrum/shader.wgsl"), true),
+    ("spectrum/LivelyInfo.json", include_bytes!("../../../wallpapers/spectrum/LivelyInfo.json"), true),
+    ("spectrum/preview.jpg", include_bytes!("../../../wallpapers/spectrum/preview.jpg"), true),
+];
+
+/// The built-in wallpapers, by id.
+pub fn bundled() -> Vec<String> {
+    let mut ids: Vec<String> =
+        BUNDLED.iter().filter_map(|(rel, ..)| Some(rel.split_once('/')?.0.to_string())).collect();
+    ids.dedup();
+    ids
+}
+
+pub fn install_bundled() {
+    for (rel, bytes, replace) in BUNDLED {
+        let path = walls_dir().join(rel);
+        if *replace || !path.exists() {
+            if let Some(dir) = path.parent() {
+                let _ = fs::create_dir_all(dir);
+            }
+            let _ = fs::write(path, bytes);
+        }
+    }
+}
+
+/// A wallpaper folder: `index.html`, `scene.json` or `shader.wgsl`, or whatever `LivelyInfo.json` names.
+fn from_folder(name: &str, path: &Path) -> Option<Wallpaper> {
+    let info = read_json(&path.join("LivelyInfo.json")).unwrap_or(json!({}));
+    let file = info["FileName"]
+        .as_str()
+        .or_else(|| ["scene.json", "shader.wgsl"].into_iter().find(|f| path.join(f).is_file()))
+        .unwrap_or("index.html");
+    let rel = if file.contains("://") { file.to_string() } else { format!("{name}/{file}") };
+    let (kind, url) = kind_url(&rel)?;
+    if kind != Kind::Url && !walls_dir().join(&rel).is_file() {
+        return None;
+    }
+    let thumb = [info["Thumbnail"].as_str(), info["Preview"].as_str()]
+        .into_iter()
+        .flatten()
+        .chain(THUMBNAILS.iter().copied())
+        .find(|t| path.join(t).is_file())
+        .map(|t| local(&format!("{name}/{t}")));
+    Some(Wallpaper {
+        id: name.to_string(),
+        title: info["Title"].as_str().map_or_else(|| title_of(name), String::from),
+        kind,
+        url,
+        thumb,
+        props: read_json(&path.join("LivelyProperties.json")),
+        feeds: Feeds::new(info["Arguments"].as_str().unwrap_or_default(), kind, &walls_dir().join(&rel)),
+    })
+}
+
+fn from_file(name: &str) -> Option<Wallpaper> {
+    let (kind, url) = kind_url(name)?;
+    let thumb = matches!(kind, Kind::Image | Kind::Picture | Kind::Video).then(|| local(name));
+    Some(Wallpaper {
+        id: name.to_string(),
+        title: title_of(name),
+        kind,
+        url,
+        thumb,
+        props: None,
+        feeds: Feeds::new("", kind, &walls_dir().join(name)),
+    })
+}
+
+pub fn scan() -> Vec<Wallpaper> {
+    let dir = walls_dir();
+    let _ = fs::create_dir_all(&dir);
+    let mut out: Vec<Wallpaper> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_string();
+            if e.path().is_dir() { from_folder(&name, &e.path()) } else { from_file(&name) }
+        })
+        .collect();
+    out.sort_by_key(|w| w.title.to_lowercase());
+    out
+}
+
+/// Copy a picked file into the library; zips are unpacked into their own folder.
+pub fn import(src: &Path) -> std::io::Result<()> {
+    let dir = walls_dir();
+    let name = src.file_name().unwrap_or_default();
+    if ext(&name.to_string_lossy()) == "zip" {
+        unpack(src, &dir.join(src.file_stem().unwrap_or_default()))
+    } else {
+        fs::copy(src, dir.join(name)).map(|_| ())
+    }
+}
+
+/// Unpack a zip into `target`, replacing an earlier copy. A zip that holds one top folder is
+/// unpacked from inside it.
+fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
+    let mut temp = target.as_os_str().to_owned();
+    temp.push(".unpacking");
+    let temp = PathBuf::from(temp);
+    let _ = fs::remove_dir_all(&temp);
+    let result = (|| -> std::io::Result<()> {
+        zip::ZipArchive::new(fs::File::open(zip)?)?.extract(&temp)?;
+        let items: Vec<_> = fs::read_dir(&temp)?.flatten().collect();
+        let root = match items.as_slice() {
+            [only] if only.path().is_dir() => only.path(),
+            _ => temp.clone(),
+        };
+        if target.exists() {
+            fs::remove_dir_all(target)?;
+        }
+        fs::rename(root, target)
+    })();
+    let _ = fs::remove_dir_all(&temp);
+    result
+}
+
+/// Save a web link as a Windows `.url` shortcut in the library. `https://` is added when the
+/// address has none; an address without a host is ignored.
+pub fn add_url(input: &str) {
+    let input = input.trim();
+    let url = if input.contains("://") { input.to_string() } else { format!("https://{input}") };
+    if let Some(name) = shortcut_name(&url) {
+        let _ = fs::write(walls_dir().join(name), format!("[InternetShortcut]\r\nURL={url}\r\n"));
+    }
+}
+
+/// `example.com.url` for `https://example.com/page`, or None when there is no host.
+fn shortcut_name(url: &str) -> Option<String> {
+    let host = url.split("://").nth(1)?.split(['/', '?', '#']).next()?;
+    let safe: String = host.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
+    safe.chars().any(char::is_alphanumeric).then(|| format!("{safe}.url"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(rel: &str) -> Option<Kind> {
+        kind_url(rel).map(|(kind, _)| kind)
+    }
+
+    #[test]
+    fn local_urls_are_percent_encoded() {
+        assert_eq!(local("koi-pond/index.html"), "https://gw.example/koi-pond/index.html");
+        assert_eq!(local(r"my walls\café.mp4"), "https://gw.example/my%20walls/caf%C3%A9.mp4");
+    }
+
+    #[test]
+    fn files_map_to_the_right_kind() {
+        assert!(kind("a/index.HTML") == Some(Kind::Web));
+        assert!(kind("https://example.com") == Some(Kind::Url));
+        assert!(kind("photo.jpeg") == Some(Kind::Picture));
+        assert!(kind("moving.gif") == Some(Kind::Image));
+        assert!(kind("notes.txt").is_none());
+        let (kind, url) = kind_url("clip.webm").unwrap();
+        assert!(kind == Kind::Video);
+        assert_eq!(url, "https://app.example/player.html?src=https%3A%2F%2Fgw.example%2Fclip.webm");
+        // The player decodes `src` once, so names with # or % must arrive still encoded.
+        let (_, url) = kind_url("Beach #2 100%.webp").unwrap();
+        assert!(url.ends_with("src=https%3A%2F%2Fgw.example%2FBeach%2520%25232%2520100%2525.webp"));
+    }
+
+    /// A fresh folder for one test, and a zip in it holding `files` (name, contents).
+    fn zip_with(test: &str, files: &[(&str, &str)]) -> (PathBuf, PathBuf) {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("gitwall-test-{test}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wall.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for (name, text) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn zips_unpack_from_their_top_folder() {
+        let (dir, zip) = zip_with("top-folder", &[("wall/index.html", "a"), ("wall/wall/inner.js", "b")]);
+        let target = dir.join("wall");
+        unpack(&zip, &target).unwrap();
+        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "a");
+        assert!(target.join("wall/inner.js").is_file());
+        assert!(!dir.join("wall.unpacking").exists());
+    }
+
+    #[test]
+    fn importing_again_replaces_the_old_copy() {
+        let (dir, zip) = zip_with("replace", &[("index.html", "old"), ("old.js", "")]);
+        let target = dir.join("wall");
+        unpack(&zip, &target).unwrap();
+        let (_, zip) = zip_with("replace-new", &[("wall/index.html", "new")]);
+        unpack(&zip, &target).unwrap();
+        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "new");
+        assert!(!target.join("old.js").exists());
+    }
+
+    #[test]
+    fn zips_cannot_write_outside_their_folder() {
+        let (dir, zip) = zip_with("escape", &[("../escaped.txt", "x"), ("index.html", "a")]);
+        assert!(unpack(&zip, &dir.join("wall")).is_err());
+        assert!(!dir.join("escaped.txt").exists() && !dir.join("wall").exists());
+    }
+
+    #[test]
+    fn a_broken_zip_keeps_the_old_copy() {
+        let (dir, _) = zip_with("broken", &[]);
+        let target = dir.join("wall");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("index.html"), "old").unwrap();
+        fs::write(dir.join("bad.zip"), "not a zip").unwrap();
+        assert!(unpack(&dir.join("bad.zip"), &target).is_err());
+        assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "old");
+        assert!(!dir.join("wall.unpacking").exists());
+    }
+
+    #[test]
+    fn websites_are_named_after_their_host() {
+        assert_eq!(shortcut_name("https://example.com/a?b").as_deref(), Some("example.com.url"));
+        assert_eq!(shortcut_name("http://localhost:8080").as_deref(), Some("localhost-8080.url"));
+        assert_eq!(shortcut_name("https://"), None);
+        assert_eq!(shortcut_name("https:///path"), None);
+    }
+
+    #[test]
+    fn titles_come_from_file_names() {
+        assert_eq!(title_of("koi-pond"), "koi pond");
+        assert_eq!(title_of("my_beach.mp4"), "my beach");
+    }
+}

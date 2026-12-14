@@ -1,0 +1,13 @@
+[package]
+name = "gitwall-render"
+description = "Native GPU drawing for gitwall wallpapers: WGSL shaders and scenes, one surface per monitor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+raw-window-handle = "0.6"
+wgpu = { version = "31", default-features = false, features = ["std", "dx12", "wgsl"] }
+pollster = "0.4"

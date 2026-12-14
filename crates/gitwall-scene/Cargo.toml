@@ -1,0 +1,12 @@
+[package]
+name = "gitwall-scene"
+description = "gitwall scene wallpapers: layers, keyframes, parallax and particles, turned into sprites each frame"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,21 +1,29 @@
 # gitwall
 
-A small, free live wallpaper player for Windows 10 and 11. It plays web pages, videos and pictures behind your desktop icons, one per monitor, and stays out of the way: a download under 1 MB, no installer, and it pauses itself when you don't need it.
+A small, free live wallpaper player for Windows 10 and 11. It plays shaders, animated scenes, web pages, videos and pictures behind your desktop icons, one per monitor, and stays out of the way: a download of about 2 MB, no installer, and it pauses itself when you don't need it.
 
 ![Koi Pond](wallpapers/koi-pond/preview.jpg)
 
-Two wallpapers come built in:
+Seven wallpapers come built in:
 
 - **Koi Pond**: koi in clear blue water. They swim away from your mouse, and double-clicking a lily pad flips it over to show a quote or a fact.
-- **Inside the Machine**: a working motherboard with spinning fans, RGB lighting and data racing between the CPU, memory, SSD and graphics card. Hover over a part to see what it does.
+- **Inside the Machine**: a working motherboard that shows how busy your own PC is. The fans speed up and data races faster as your CPU, graphics card, memory and network work harder, and hovering over a part shows its name and live reading.
+- **Vinyl**: a record player that spins while music plays in any app, such as Spotify, a browser or Media Player. The song's cover, title and artist are on the label.
+- **Aurora**: northern lights over a still lake.
+- **Tide**: slow layers of colour that roll past and part around your mouse.
+- **Fireflies**: a summer night over the hills. The fireflies scatter from your mouse, and the hills shift as it moves.
+- **Spectrum**: bars that dance to whatever your PC is playing, over a sun that swells with the bass.
+
+Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws these on the graphics card itself, with about a third of the memory of a web wallpaper and a few percent of one processor core. Still pictures are lighter still: gitwall shows them as a single bitmap that uses almost no processor time and about 15 MB.
 
 ## Features
 
-- Plays HTML wallpapers, videos (`.mp4`, `.webm`), pictures (`.jpg`, `.png`, `.gif`, `.webp`) and websites
+- Plays WGSL shaders, scenes, HTML wallpapers, videos (`.mp4`, `.webm`), pictures (`.jpg`, `.png`, `.gif`, `.webp`) and websites
+- Music-reactive wallpapers: gitwall hears what your PC plays (it never uses the microphone)
 - Works with [Lively Wallpaper](https://github.com/rocksdanister/lively) `.zip` wallpapers, including their settings
-- A different wallpaper on each monitor
+- A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
 - Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction
-- Pauses behind full-screen or maximized apps and on battery, and frees memory while paused
+- Pauses behind full-screen or maximized apps, on battery, while the screen is locked and over Remote Desktop, and frees memory while paused
 - Portable: settings are saved next to the exe, so you can copy the folder to another PC
 
 ## Install
@@ -34,35 +42,26 @@ gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 alrea
 
 ## Making wallpapers
 
-A wallpaper is a file or a folder inside `wallpapers/`:
-
-| What | How |
-| --- | --- |
-| Web page | a folder with `index.html` |
-| Video or picture | the file itself |
-| Website | a Windows `.url` shortcut (or use **+ Website** in the panel) |
-
-A folder can also include:
-
-- `LivelyInfo.json` with `Title`, `FileName` and `Thumbnail`
-- `LivelyProperties.json`, which describes settings (`slider`, `checkbox`, `dropdown`, `color`, `textbox`, `button`) that the panel shows
-- `preview.jpg`, used as the thumbnail
-
-When a setting changes, gitwall calls `window.livelyPropertyListener(name, value)` in the page. It also calls it once on load for every setting. Mouse moves and left clicks on the desktop reach the page as normal pointer events.
+A wallpaper is a file or a folder inside `wallpapers/`: a WGSL shader, a `scene.json` with layers and particles, a web page, a video, a picture or a website. Folders can carry Lively's `LivelyInfo.json` and `LivelyProperties.json`, so their settings show in the panel, web pages can follow the CPU, the playing song and the music, and shaders and scenes the music too. [docs/format.md](docs/format.md) describes every format, and [docs/cookbook.md](docs/cookbook.md) has short shader and scene recipes to start from.
 
 ## Calendar
 
 The calendar reads `calendar.json` next to the exe:
 
 ```json
-{ "events": [ { "title": "Dentist", "start": "2026-12-11T15:00", "end": "2026-12-11T16:00", "allDay": false } ] }
+{ "events": [
+  { "title": "Dentist", "start": "2026-12-11T15:00", "end": "2026-12-11T16:00" },
+  { "title": "Holiday", "start": "2026-12-25", "allDay": true }
+] }
 ```
+
+Times are local. An all-day event needs only its date.
 
 Other sources, such as Google Calendar, can be added by implementing `calendar::Source`.
 
 ## Building
 
-gitwall is written in Rust using [wry](https://github.com/tauri-apps/wry) (WebView2), [tao](https://github.com/tauri-apps/tao) and [tray-icon](https://github.com/tauri-apps/tray-icon).
+gitwall is written in Rust using [wry](https://github.com/tauri-apps/wry) (WebView2), [tao](https://github.com/tauri-apps/tao), [tray-icon](https://github.com/tauri-apps/tray-icon) and [wgpu](https://wgpu.rs) (Direct3D 12).
 
 On Windows, with the MSVC toolchain:
 
@@ -70,7 +69,13 @@ On Windows, with the MSVC toolchain:
 cargo build --release
 ```
 
-`cargo test` runs the unit tests. Before a release, follow [TESTING.md](TESTING.md): an automatic check of the running app, then a short manual list.
+`cargo test` runs the unit tests. Before a release, follow [TESTING.md](TESTING.md): an automatic check of the running app, a measurement of every built-in wallpaper, then a short manual list.
+
+To make the release zip on Windows:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
 
 From Linux, cross-compile and package with mingw-w64:
 
@@ -80,24 +85,35 @@ sudo apt install mingw-w64 zip
 ./scripts/package.sh
 ```
 
-The package script builds `dist/gitwall-<version>.zip` with `gitwall.exe`, the `WebView2Loader.dll` it needs (from the `webview2-com-sys` crate) and a short `README.txt`. The version comes from `Cargo.toml`, and the script keeps local folder paths out of the exe, so publish releases built with it.
+Both scripts build `dist/gitwall-<version>.zip` with `gitwall.exe`, an empty `calendar.json` and a short `README.txt`. The Linux build also needs `WebView2Loader.dll` next to the exe, so it adds that too. The version comes from `Cargo.toml`, and the scripts keep local folder paths out of the exe, so publish releases built with them.
 
 ### Layout
 
 ```
-src/
-  main.rs       startup, tray icon, event loop
-  app.rs        wallpapers per monitor, control panel, settings
-  desktop.rs    placing windows behind the desktop icons; monitors; full-screen detection
-  input.rs      forwards desktop mouse input to wallpapers
-  library.rs    the wallpapers folder, built-in wallpapers, importing
-  config.rs     saved settings
-  calendar.rs   calendar event sources
-  system.rs     single running copy, start with Windows, battery
-web/            control panel, media player and the overlay injected into wallpapers
-wallpapers/     built-in wallpapers (embedded into the exe)
-assets/         icon and Windows manifest
-scripts/        release packaging and the app check
+crates/
+  gitwall-host/     the app, gitwall.exe
+    src/
+      main.rs       startup, tray icon, event loop
+      app.rs        wallpapers per monitor, control panel, settings
+      native.rs     runs shader and scene wallpapers, one drawing thread per monitor
+      picture.rs    shows still pictures without a page or the graphics card
+      desktop.rs    placing windows behind the desktop icons; monitors; full-screen detection
+      input.rs      forwards desktop mouse input to wallpapers
+      library.rs    the wallpapers folder, built-in wallpapers, importing
+      feeds.rs      live system readings, the playing song and audio levels
+      audio.rs      hears what the PC plays and splits it into 128 levels
+      clock.rs      the clock and calendar over shader and scene wallpapers
+      config.rs     saved settings
+      calendar.rs   calendar event sources
+      system.rs     single running copy, start with Windows, battery
+      bench.rs      --bench: measures every built-in wallpaper
+    web/            control panel, media player and the overlay injected into wallpapers
+    assets/         icon and Windows manifest
+  gitwall-render/   GPU drawing with wgpu: shaders and sprites
+  gitwall-scene/    scene files: layers, keyframes, parallax and particles; no GPU code
+wallpapers/         built-in wallpapers (embedded into the exe)
+docs/               the wallpaper formats
+scripts/            release packaging and the app check
 ```
 
 ## License

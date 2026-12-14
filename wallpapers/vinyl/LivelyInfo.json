@@ -1,0 +1,12 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Title": "Vinyl",
+  "Desc": "A record player that spins while music plays in any app, with the song's cover, title and artist on the label.",
+  "Author": "gitwall",
+  "License": "MIT",
+  "Contact": "",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "--system-nowplaying",
+  "IsAbsolutePath": false
+}

@@ -1,15 +1,23 @@
 # Testing
 
-`cargo test` checks the plain logic: wallpaper file types and addresses, settings, and screen rectangles.
+`cargo test` checks the plain logic: wallpaper file types and addresses, importing zips, settings, mouse scaling, screen rectangles, live readings, scene files (layers, keyframes, parallax and particles), shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
 
-Before each release, quit gitwall and any other wallpaper app (such as Lively Wallpaper), then run:
+Before each release, quit gitwall and any other wallpaper app (such as Lively Wallpaper), minimize or restore any maximized windows (gitwall pauses the wallpaper behind them, which the checks would take for a fault), then run:
 
 ```
 cargo build --release
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ```
 
-It runs the build from a fresh folder for about 30 seconds and checks that it starts, fills every monitor exactly, runs only once, passes the mouse on, pauses behind a maximized window and quits cleanly. It puts the Start menu shortcut back as it was. Then go through the list below, which covers what a script can't see.
+It runs the build from a fresh folder for about two minutes and checks that it starts, fills every monitor exactly, runs only once, passes the mouse on, pauses behind a maximized window, plays a video, a picture, a web wallpaper, a shader, a scene and a website, checks that a paused shader stops drawing, sends live system readings and the playing song to the wallpapers that ask for them (with a silent test song), frees the graphics card behind a maximized window and draws again after, keeps its settings after a restart and quits cleanly. The website check needs internet. Run it while signed in: with the screen locked or the screen saver on, gitwall pauses everything, so the script checks that instead and skips what plays. It puts the Start menu shortcut back as it was.
+
+Then measure the built-in wallpapers, on mains power and with nothing else busy:
+
+```
+target\release\gitwall.exe --bench
+```
+
+It shows each one for 30 seconds (or as many as you give after `--bench`), writes the CPU, graphics card and memory each used to `gitwall-bench.txt` next to the exe, and quits without changing your settings. Compare it with the last release: a wallpaper that got much heavier needs a look. Then go through the list below, which covers what a script can't see.
 
 ## Start and quit
 
@@ -27,21 +35,30 @@ It runs the build from a fresh folder for about 30 seconds and checks that it st
 ## Mouse
 
 - [ ] Koi Pond: the fish swim away from the mouse, and double-clicking a lily pad flips it.
-- [ ] Inside the Machine: hovering over a part shows its label.
+- [ ] Inside the Machine: hovering over the CPU shows your processor's name and how busy it is.
+- [ ] Tide: the colours part around the mouse. Fireflies: the hills shift as the mouse moves, and fireflies scatter from it.
 - [ ] Turn off **Wallpaper reacts to the mouse**. The wallpaper stops reacting, and desktop icons still work.
+
+## Live data
+
+- [ ] Inside the Machine: open a heavy app or game. The CPU and GPU readings go up and the fans speed up, roughly matching Task Manager.
+- [ ] Vinyl: play a song in Spotify or a browser. The record spins up, and the label shows the cover, title and artist. Pausing the song stops the record; stopping it lifts the arm.
+- [ ] Spectrum: with music playing, the bars follow it (bass in the middle, treble outwards) and the sun swells on the beat. With nothing playing, the bars breathe slowly. Unplugging headphones or switching the output device keeps it working within a second.
 
 ## Pausing
 
-- [ ] A full-screen video or game pauses the wallpaper behind it.
+- [ ] A full-screen video or game pauses the wallpaper behind it, Aurora, Spectrum and Fireflies included (their graphics card use in Task Manager drops to zero).
 - [ ] On a laptop, unplug the charger. The wallpaper pauses.
 - [ ] Tray icon > **Pause** and the panel's **Paused** switch stay in step.
 
 ## Panel
 
-- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away and are still set after a restart.
+- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check them on Fireflies too: gitwall draws its clock and calendar itself there.
+- [ ] **Change wallpaper** set to 15 min moves each display on to the next wallpaper after 15 minutes (websites are skipped), and the panel shows the new one.
+- [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.
-- [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one plays.
-- [ ] **+ Website**: add `example.com`. It loads.
+- [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
+- [ ] **+ Website**: the address box opens and adds the site to the list.
 - [ ] Calendar: put an all-day event for today in `calendar.json`. It shows as "Today" on today's date.
 - [ ] **Start with Windows**: sign out and back in. gitwall starts without opening the panel.
 - [ ] **Shortcut on the desktop** adds a working icon.

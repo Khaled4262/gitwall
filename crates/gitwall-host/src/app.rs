@@ -1,0 +1,777 @@
+//! Application state: one wallpaper per monitor, the control panel and the settings that tie them together.
+use crate::clock::Cards;
+use crate::config::Config;
+use crate::desktop::{self, Desktop, Host, Monitor};
+use crate::feeds::{Feed, Wants};
+use crate::library::{self, Feeds, Kind, Wallpaper};
+use crate::native::{self, Native, Painting};
+use crate::picture::Picture;
+use crate::{calendar, input, system};
+use gitwall_render::Setting;
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
+use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
+use tao::platform::windows::IconExtWindows;
+use tao::window::{Icon, Window, WindowBuilder, WindowId};
+use tray_icon::menu::{CheckMenuItem, MenuId};
+use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// How long a shader or scene stays hidden before it frees the graphics card's memory.
+const SLEEP_AFTER: Duration = Duration::from_secs(30);
+
+/// Events delivered to the main loop.
+pub enum Event {
+    Ipc(String),
+    Menu(MenuId),
+    TrayClick,
+    Signal(system::Signal),
+    Feed(Feed),
+}
+
+pub type Target = EventLoopWindowTarget<Event>;
+
+/// Wallpapers are reached at https://gw.example/, our own pages at https://app.example/.
+/// Other origins may show these files but not read them, so a page from the web can't copy them.
+fn map_hosts(view: &WebView, web_dir: &Path) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows::core::{HSTRING, Interface};
+    let access = COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS;
+    unsafe {
+        if let Ok(view) = view.webview().cast::<ICoreWebView2_3>() {
+            let _ = view.SetVirtualHostNameToFolderMapping(
+                &HSTRING::from("gw.example"),
+                &HSTRING::from(library::walls_dir().as_os_str()),
+                access,
+            );
+            let _ = view.SetVirtualHostNameToFolderMapping(
+                &HSTRING::from("app.example"),
+                &HSTRING::from(web_dir.as_os_str()),
+                access,
+            );
+        }
+    }
+}
+
+struct Screen {
+    monitor: Monitor,
+    // The page or the GPU drawing that shows the wallpaper. Declared before `host` so they are
+    // dropped before their window.
+    view: Option<WebView>,
+    native: Option<Native>,
+    picture: Option<Picture>,
+    host: Host,
+    wallpaper: String,
+    paused: bool,
+    /// Since when no one can see the screen: it is covered, locked or used remotely.
+    hidden_since: Option<Instant>,
+    /// A shader or scene put away while hidden for long, to free the graphics card's memory.
+    asleep: bool,
+    /// Live data the wallpaper wants.
+    feeds: Feeds,
+}
+
+impl Screen {
+    fn loaded(&self) -> bool {
+        self.view.is_some() || self.native.is_some() || self.picture.is_some()
+    }
+
+    fn unload(&mut self) {
+        self.view = None;
+        self.native = None;
+        self.picture = None;
+    }
+}
+
+pub struct App {
+    cfg: Config,
+    lib: Vec<Wallpaper>,
+    desktop: Option<Desktop>,
+    screens: Vec<Screen>,
+    panel: Option<(Window, WebView)>,
+    ctx: WebContext,
+    web_dir: PathBuf,
+    proxy: EventLoopProxy<Event>,
+    pause_item: CheckMenuItem,
+    events: Vec<Value>,
+    ticks: u32,
+    wants: Arc<Wants>,
+    /// The last `livelyCurrentTrack` argument, for wallpapers that start or resume later.
+    track: Value,
+    /// The graphics card, opened when the first shader wallpaper starts.
+    gpu: Option<Arc<gitwall_render::Gpu>>,
+    /// Set by `--bench`, which measures wallpapers as they play.
+    never_pause: bool,
+    /// When the wallpapers last changed by themselves (see `Config::rotate`).
+    rotated: Instant,
+}
+
+impl App {
+    pub fn new(
+        cfg: Config,
+        data_dir: &Path,
+        web_dir: PathBuf,
+        proxy: EventLoopProxy<Event>,
+        pause_item: CheckMenuItem,
+        wants: Arc<Wants>,
+    ) -> App {
+        input::enable(cfg.mouse);
+        App {
+            cfg,
+            lib: library::scan(),
+            desktop: None,
+            screens: Vec::new(),
+            panel: None,
+            ctx: WebContext::new(Some(data_dir.join("WebView2"))),
+            web_dir,
+            proxy,
+            pause_item,
+            events: calendar::events(),
+            ticks: 0,
+            wants,
+            track: Value::Null,
+            gpu: None,
+            never_pause: false,
+            rotated: Instant::now(),
+        }
+    }
+
+    /// Show `id` on every monitor without saving it, and never pause from now on: for `--bench`,
+    /// which may run while the screen is locked.
+    pub fn show_everywhere(&mut self, id: &str) {
+        for s in &self.screens {
+            self.cfg.displays.insert(s.monitor.name.clone(), id.to_string());
+        }
+        self.never_pause = true;
+        let problems = self.load_wallpapers();
+        if !problems.is_empty() {
+            self.write_log(&problems);
+        }
+    }
+
+    /// What `--bench` measured on: the frame rate and the monitors.
+    pub fn describe(&self) -> String {
+        let monitors: Vec<String> =
+            self.screens.iter().map(|s| format!("{}x{}", s.monitor.rect.w, s.monitor.rect.h)).collect();
+        format!("gitwall {VERSION} bench, {} FPS, monitors {}", self.cfg.fps, monitors.join(" + "))
+    }
+
+    pub fn has_wallpapers(&self) -> bool {
+        !self.lib.is_empty()
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.cfg.paused
+    }
+
+    /// (Re)create one wallpaper window per monitor, behind the desktop icons.
+    pub fn build_screens(&mut self) {
+        self.screens.clear();
+        self.desktop = Desktop::find();
+        if let Some(d) = &self.desktop {
+            d.show_icons(self.cfg.icons);
+        }
+        for monitor in desktop::monitors() {
+            let host = Host::new(monitor.rect);
+            if let Some(d) = &self.desktop {
+                d.attach(&host, monitor.rect);
+            }
+            self.screens.push(Screen {
+                monitor,
+                view: None,
+                native: None,
+                picture: None,
+                host,
+                wallpaper: String::new(),
+                paused: false,
+                hidden_since: None,
+                asleep: false,
+                feeds: Feeds::default(),
+            });
+        }
+        let problems = self.load_wallpapers();
+        self.write_log(&problems);
+    }
+
+    /// `gitwall-log.txt` next to the exe: what gitwall found, to help with display problems.
+    fn write_log(&self, problems: &[String]) {
+        let mut log = format!("gitwall {VERSION}\n");
+        log += &self.desktop.as_ref().map_or("desktop: not found".into(), Desktop::describe);
+        for s in &self.screens {
+            let (m, got) = (s.monitor.rect, s.host.screen_rect());
+            log += &format!(
+                "\n{}{}: monitor {}x{} at {},{}; wallpaper window {}x{} at {},{}; dpi {}",
+                s.monitor.name,
+                if s.monitor.primary { " (primary)" } else { "" },
+                m.w,
+                m.h,
+                m.x,
+                m.y,
+                got.w,
+                got.h,
+                got.x,
+                got.y,
+                s.host.dpi()
+            );
+        }
+        for p in problems {
+            log += &format!("\nproblem: {p}");
+        }
+        let _ = std::fs::write(library::root().join("gitwall-log.txt"), log + "\n");
+    }
+
+    /// Load the chosen wallpaper on every screen whose choice changed. Returns what went wrong,
+    /// such as a mistake in a shader.
+    fn load_wallpapers(&mut self) -> Vec<String> {
+        let fallback = self.lib.first().map(|w| w.id.clone()).unwrap_or_default();
+        let mut screens = std::mem::take(&mut self.screens);
+        let mut problems = Vec::new();
+        for s in &mut screens {
+            let want = self.cfg.displays.get(&s.monitor.name).cloned().unwrap_or_else(|| fallback.clone());
+            if (s.loaded() || s.asleep) && s.wallpaper == want {
+                continue;
+            }
+            s.asleep = false;
+            s.unload();
+            s.host.clear();
+            s.paused = false;
+            s.wallpaper = want;
+            s.feeds = Feeds::default();
+            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper).cloned() {
+                if matches!(w.kind, Kind::Shader | Kind::Scene) {
+                    match self.native_view(s, &w) {
+                        Ok(n) => {
+                            n.cards(self.cards(s));
+                            s.native = Some(n);
+                        }
+                        Err(e) => problems.push(format!("{}: {e}", w.title)),
+                    }
+                } else if w.kind == Kind::Picture {
+                    let r = s.monitor.rect;
+                    match Picture::show(s.host.0, r.w, r.h, Path::new(&w.url), self.cfg.brightness as f32) {
+                        Ok(mut p) => {
+                            p.set(self.cfg.brightness as f32, self.cards(s));
+                            s.picture = Some(p);
+                        }
+                        Err(e) => problems.push(format!("{}: {e}", w.title)),
+                    }
+                } else {
+                    s.view = self.wallpaper_view(&s.host, &w, s.monitor.primary);
+                }
+                s.feeds = w.feeds;
+            }
+            s.host.show(s.loaded());
+        }
+        self.screens = screens;
+        // The graphics driver holds tens of megabytes, so let it go when no shader shows.
+        if !self.screens.iter().any(|s| s.native.is_some()) {
+            self.gpu = None;
+        }
+        self.update_input_targets();
+        self.apply_pause();
+        problems
+    }
+
+    fn native_view(&mut self, s: &Screen, w: &Wallpaper) -> Result<Native, String> {
+        let gpu = match &self.gpu {
+            Some(g) => g.clone(),
+            None => self.gpu.insert(gitwall_render::Gpu::new()?).clone(),
+        };
+        let file = PathBuf::from(&w.url);
+        let painting = if w.kind == Kind::Scene {
+            Painting::Scene(file)
+        } else {
+            Painting::Shader(file, shader_settings(&self.cfg, w))
+        };
+        Native::start(
+            gpu,
+            s.host.0.0 as isize,
+            s.monitor.rect,
+            painting,
+            native_options(&self.cfg, false),
+            self.wants.clone(),
+        )
+    }
+
+    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, primary: bool) -> Option<WebView> {
+        let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &self.overlay(primary).to_string());
+        let settings = Value::Object(self.cfg.values(w));
+        let track = if w.feeds.music {
+            format!("window.livelyCurrentTrack && livelyCurrentTrack({});", js_text(&self.track))
+        } else {
+            String::new()
+        };
+        let apply_settings = format!(
+            "addEventListener('load', () => {{ const p = {settings}; \
+             if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} }})"
+        );
+        let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
+            .with_initialization_script_for_main_only(overlay, true)
+            .with_initialization_script_for_main_only(apply_settings, true)
+            .with_autoplay(true)
+            .with_background_color((0, 0, 0, 255))
+            .build(host)
+            .ok()?;
+        if w.kind != library::Kind::Url {
+            map_hosts(&view, &self.web_dir);
+        }
+        let _ = view.load_url(&w.url);
+        Some(view)
+    }
+
+    fn update_input_targets(&self) {
+        let targets: Vec<_> =
+            self.screens.iter().filter(|s| s.view.is_some() && !s.paused).map(|s| (s.monitor.rect, s.host.0)).collect();
+        input::set_targets(&targets);
+    }
+
+    /// Settings for the frame-rate cap, brightness, clock and calendar layer.
+    fn overlay(&self, primary: bool) -> Value {
+        let c = &self.cfg;
+        json!({ "fps": c.fps, "brightness": c.brightness, "clock": c.clock, "calendar": c.calendar,
+                "events": self.events, "primary": primary })
+    }
+
+    /// The clock and calendar for a wallpaper gitwall draws itself: on the main display only.
+    fn cards(&self, s: &Screen) -> Option<Cards> {
+        let c = &self.cfg;
+        (s.monitor.primary && (c.clock || c.calendar)).then(|| Cards {
+            clock: c.clock,
+            calendar: c.calendar,
+            events: self.events.clone(),
+            scale: s.host.dpi() as f32 / 96.0,
+        })
+    }
+
+    fn push_overlay(&mut self) {
+        for s in &self.screens {
+            if let Some(v) = &s.view {
+                let _ = v.evaluate_script(&format!("window.__gw && __gw.set({})", self.overlay(s.monitor.primary)));
+            }
+            if let Some(n) = &s.native {
+                n.set(native_options(&self.cfg, s.paused));
+                n.cards(self.cards(s));
+            }
+        }
+        let brightness = self.cfg.brightness as f32;
+        for i in 0..self.screens.len() {
+            let cards = self.cards(&self.screens[i]);
+            if let Some(p) = &mut self.screens[i].picture {
+                p.set(brightness, cards);
+            }
+        }
+    }
+
+    /// Pause (hide and free memory) wallpapers when asked, on battery, behind a full-screen app,
+    /// or while no one can see them.
+    fn apply_pause(&mut self) {
+        let away = !self.never_pause && system::away();
+        let all = !self.never_pause && (away || self.cfg.paused || (self.cfg.pause_on_battery && system::on_battery()));
+        let covered = if self.cfg.pause_on_cover && !self.never_pause { desktop::covered_monitor() } else { None };
+        let (mut changed, mut wake) = (false, false);
+        for s in &mut self.screens {
+            let r = s.monitor.rect;
+            let hidden = away || covered.is_some_and(|c| c.contains(r.x + r.w / 2, r.y + r.h / 2));
+            s.hidden_since = if hidden { s.hidden_since.or_else(|| Some(Instant::now())) } else { None };
+            if s.asleep && !hidden {
+                s.asleep = false;
+                wake = true;
+                continue;
+            }
+            let pause = all || hidden;
+            if pause == s.paused {
+                continue;
+            }
+            if let Some(n) = &s.native {
+                n.set(native_options(&self.cfg, pause));
+                s.paused = pause;
+                continue;
+            }
+            let Some(v) = &s.view else { continue };
+            let _ = v.set_visible(!pause);
+            let _ = v.set_memory_usage_level(if pause { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal });
+            let media = if pause { "pause()" } else { "play()" };
+            let _ = v.evaluate_script(&format!("document.querySelectorAll('video').forEach(v => v.{media})"));
+            if !pause && s.feeds.music {
+                let _ = v.evaluate_script(&format!(
+                    "window.livelyCurrentTrack && livelyCurrentTrack({})",
+                    js_text(&self.track)
+                ));
+            }
+            s.paused = pause;
+            changed = true;
+        }
+        if changed {
+            self.update_input_targets();
+        }
+        if wake {
+            self.load_wallpapers(); // which calls this again
+            return;
+        }
+        let showing = || self.screens.iter().filter(|s| s.loaded() && !s.paused);
+        self.wants.system.store(showing().any(|s| s.feeds.system), Relaxed);
+        self.wants.music.store(showing().any(|s| s.feeds.music), Relaxed);
+        self.wants.audio.store(showing().any(|s| s.feeds.audio), Relaxed);
+    }
+
+    /// Pass a new reading to the showing wallpapers that asked for it.
+    pub fn handle_feed(&mut self, feed: Feed) {
+        let (want, js): (fn(&Screen) -> bool, String) = match feed {
+            Feed::System(data) => (
+                |s| s.feeds.system,
+                format!("window.livelySystemInformation && livelySystemInformation({})", js_text(&data)),
+            ),
+            Feed::Track(data) => {
+                let mut track: Value = serde_json::from_str(&data).unwrap_or_default();
+                // The cover is only sent with a new song.
+                if let (Some(t), Some(cover)) = (track.as_object_mut(), self.track.get("Thumbnail"))
+                    && !t.contains_key("Thumbnail")
+                {
+                    t.insert("Thumbnail".into(), cover.clone());
+                }
+                self.track = track;
+                (
+                    |s| s.feeds.music,
+                    format!("window.livelyCurrentTrack && livelyCurrentTrack({})", js_text(&self.track)),
+                )
+            }
+            Feed::Audio(levels) => {
+                (|s| s.feeds.audio, format!("window.livelyAudioListener && livelyAudioListener({levels})"))
+            }
+        };
+        for s in self.screens.iter().filter(|s| !s.paused && want(s)) {
+            if let Some(v) = &s.view {
+                let _ = v.evaluate_script(&js);
+            }
+        }
+    }
+
+    /// Runs every 1.5 s: follows monitor changes, Explorer restarts and full-screen apps.
+    pub fn tick(&mut self) {
+        for p in self.screens.iter_mut().filter_map(|s| s.picture.as_mut()) {
+            p.tick();
+        }
+        let monitors = desktop::monitors();
+        let current: Vec<_> = self.screens.iter().map(|s| s.monitor.clone()).collect();
+        if monitors != current || self.desktop.as_ref().is_some_and(|d| !d.alive()) {
+            self.build_screens();
+        }
+        // Re-fit any wallpaper that no longer covers its whole screen.
+        if let Some(d) = &self.desktop {
+            for s in self.screens.iter().filter(|s| s.host.screen_rect() != s.monitor.rect) {
+                d.attach(&s.host, s.monitor.rect);
+            }
+        }
+        // A shader or scene hidden for a while gives up the graphics card; it starts again once
+        // it can be seen.
+        let mut slept = false;
+        for s in self.screens.iter_mut().filter(|s| s.native.is_some()) {
+            if s.hidden_since.is_some_and(|t| t.elapsed() > SLEEP_AFTER) {
+                s.native = None;
+                s.asleep = true;
+                slept = true;
+            }
+        }
+        if slept && !self.screens.iter().any(|s| s.native.is_some()) {
+            self.gpu = None;
+        }
+        self.rotate();
+        self.ticks += 1;
+        if self.ticks.is_multiple_of(40) {
+            self.update_input_targets();
+            if self.cfg.calendar {
+                self.events = calendar::events();
+                self.push_overlay();
+            }
+        }
+        self.apply_pause();
+    }
+
+    /// Move every display on to its next wallpaper when it is time. Waits while nothing shows,
+    /// so a fresh one appears when you come back.
+    fn rotate(&mut self) {
+        let every = Duration::from_secs(self.cfg.rotate as u64 * 60);
+        if every.is_zero() || self.rotated.elapsed() < every || self.screens.iter().all(|s| s.paused) {
+            return;
+        }
+        self.rotated = Instant::now();
+        // Websites are left out: they need the internet and can be anything.
+        let ids: Vec<&str> = self.lib.iter().filter(|w| w.kind != Kind::Url).map(|w| w.id.as_str()).collect();
+        for s in &self.screens {
+            if let Some(next) = next_in(&ids, &s.wallpaper) {
+                self.cfg.displays.insert(s.monitor.name.clone(), next.to_string());
+            }
+        }
+        self.cfg.save();
+        let problems = self.load_wallpapers();
+        if !problems.is_empty() {
+            self.write_log(&problems);
+        }
+        self.push_state();
+    }
+
+    pub fn panel_id(&self) -> Option<WindowId> {
+        self.panel.as_ref().map(|(w, _)| w.id())
+    }
+
+    pub fn close_panel(&mut self) {
+        self.panel = None;
+    }
+
+    /// The control panel, placed bottom-right by the tray icon.
+    pub fn open_panel(&mut self, target: &Target, toggle: bool) {
+        if let Some((w, _)) = &self.panel {
+            if toggle {
+                self.panel = None;
+            } else {
+                w.set_minimized(false);
+                w.set_focus();
+            }
+            return;
+        }
+        let (w, h) = (400.0, 660.0);
+        let mut builder = WindowBuilder::new()
+            .with_title("gitwall")
+            .with_resizable(false)
+            .with_inner_size(LogicalSize::new(w, h))
+            .with_window_icon(Icon::from_resource(1, None).ok());
+        if let Some(m) = target.primary_monitor() {
+            let (sf, pos, size) = (m.scale_factor(), m.position(), m.size());
+            let x = pos.x as f64 + size.width as f64 - (w + 24.0) * sf;
+            let y = (pos.y as f64 + size.height as f64 - (h + 90.0) * sf).max(pos.y as f64);
+            builder = builder.with_position(PhysicalPosition::new(x, y));
+        }
+        let Ok(window) = builder.build(target) else { return };
+        let proxy = self.proxy.clone();
+        let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
+            .with_background_color((22, 24, 29, 255))
+            .with_ipc_handler(move |r| {
+                let _ = proxy.send_event(Event::Ipc(r.into_body()));
+            })
+            .build(&window);
+        if let Ok(view) = view {
+            map_hosts(&view, &self.web_dir);
+            let _ = view.load_url("https://app.example/panel.html");
+            self.panel = Some((window, view));
+        }
+    }
+
+    /// Send the current state to the control panel.
+    fn push_state(&self) {
+        let Some((_, panel)) = &self.panel else { return };
+        let displays: Vec<_> = self
+            .screens
+            .iter()
+            .enumerate()
+            .map(|(i, s)| json!({ "name": s.monitor.name, "label": format!("Display {}", i + 1), "wallpaper": s.wallpaper }))
+            .collect();
+        let values: Map<String, Value> =
+            self.lib.iter().map(|w| (w.id.clone(), Value::Object(self.cfg.values(w)))).collect();
+        let c = &self.cfg;
+        let state = json!({
+            "version": VERSION, "displays": displays, "wallpapers": self.lib, "values": values,
+            "paused": c.paused, "pauseOnCover": c.pause_on_cover, "pauseOnBattery": c.pause_on_battery,
+            "autostart": system::autostart(), "fps": c.fps, "brightness": c.brightness,
+            "icons": c.icons, "clock": c.clock, "calendar": c.calendar, "mouse": c.mouse, "rotate": c.rotate,
+        });
+        let _ = panel.evaluate_script(&format!("render({state})"));
+    }
+
+    /// Messages from the control panel.
+    pub fn handle_ipc(&mut self, msg: &str) {
+        let m: Value = serde_json::from_str(msg).unwrap_or_default();
+        let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+        match m["cmd"].as_str().unwrap_or_default() {
+            "ready" => self.lib = library::scan(),
+            "set" => self.set_wallpaper(&text("display"), &text("id")),
+            "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], m["once"].as_bool().unwrap_or(false)),
+            "reset" => {
+                let id = text("id");
+                self.cfg.props.remove(&id);
+                self.cfg.save();
+                for s in self.screens.iter_mut().filter(|s| s.wallpaper == id) {
+                    s.unload();
+                }
+                self.load_wallpapers();
+            }
+            "add" => self.add_files(),
+            "addUrl" => {
+                library::add_url(&text("url"));
+                self.lib = library::scan();
+            }
+            "folder" => {
+                let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
+            }
+            "opt" => self.set_option(&text("key"), &m["value"]),
+            "desktopShortcut" => {
+                let _ = system::create_shortcut(system::Place::Desktop);
+            }
+            _ => {}
+        }
+        self.push_state();
+    }
+
+    fn set_wallpaper(&mut self, display: &str, id: &str) {
+        for s in &self.screens {
+            if display == "*" || display == s.monitor.name {
+                self.cfg.displays.insert(s.monitor.name.clone(), id.to_string());
+            }
+        }
+        self.cfg.save();
+        let problems = self.load_wallpapers();
+        if !problems.is_empty() {
+            let mut dialog = rfd::MessageDialog::new().set_title("gitwall").set_description(problems.join("\n\n"));
+            if let Some((w, _)) = &self.panel {
+                dialog = dialog.set_parent(w);
+            }
+            dialog.show();
+        }
+    }
+
+    /// Change one of a wallpaper's own settings and apply it live.
+    fn set_prop(&mut self, id: &str, key: &str, value: &Value, once: bool) {
+        if !once {
+            self.cfg.props.entry(id.to_string()).or_default().insert(key.to_string(), value.clone());
+            self.cfg.save();
+        }
+        let js = format!("window.livelyPropertyListener && livelyPropertyListener({}, {value})", json!(key));
+        let wallpaper = self.lib.iter().find(|w| w.id == id);
+        for s in self.screens.iter().filter(|s| s.wallpaper == id) {
+            if let Some(v) = &s.view {
+                let _ = v.evaluate_script(&js);
+            }
+            if let (Some(n), Some(w)) = (&s.native, wallpaper) {
+                n.settings(shader_settings(&self.cfg, w));
+            }
+        }
+    }
+
+    fn add_files(&mut self) {
+        let mut dialog = rfd::FileDialog::new().add_filter("Wallpapers", &library::importable());
+        if let Some((w, _)) = &self.panel {
+            dialog = dialog.set_parent(w);
+        }
+        for file in dialog.pick_files().unwrap_or_default() {
+            if let Err(e) = library::import(&file) {
+                rfd::MessageDialog::new()
+                    .set_title("gitwall")
+                    .set_description(format!("Couldn't add {}: {e}", file.display()))
+                    .show();
+            }
+        }
+        self.lib = library::scan();
+    }
+
+    pub fn set_option(&mut self, key: &str, value: &Value) {
+        let on = value.as_bool().unwrap_or(false);
+        let c = &mut self.cfg;
+        match key {
+            "paused" => {
+                c.paused = on;
+                self.pause_item.set_checked(on);
+            }
+            "pauseOnCover" => c.pause_on_cover = on,
+            "pauseOnBattery" => c.pause_on_battery = on,
+            "autostart" => system::set_autostart(on),
+            "fps" => c.fps = value.as_u64().unwrap_or(0) as u32,
+            "brightness" => c.brightness = value.as_f64().unwrap_or(1.0).clamp(0.1, 1.0),
+            "rotate" => {
+                c.rotate = value.as_u64().unwrap_or(0) as u32;
+                self.rotated = Instant::now();
+            }
+            "clock" => c.clock = on,
+            "calendar" => {
+                c.calendar = on;
+                self.events = calendar::events();
+            }
+            "icons" => {
+                c.icons = on;
+                if let Some(d) = &self.desktop {
+                    d.show_icons(on);
+                }
+            }
+            "mouse" => {
+                c.mouse = on;
+                input::enable(on);
+            }
+            _ => return,
+        }
+        self.cfg.save();
+        self.push_overlay();
+        self.apply_pause();
+        self.push_state();
+    }
+
+    pub fn reload(&mut self) {
+        self.lib = library::scan();
+        self.build_screens();
+        self.push_state();
+    }
+
+    /// Put the desktop back the way it was.
+    pub fn shutdown(&mut self) {
+        input::enable(false);
+        self.panel = None;
+        self.screens.clear();
+        if let Some(d) = &self.desktop {
+            d.show_icons(true);
+            d.restore_wallpaper();
+        }
+    }
+}
+
+/// A shader's settings from its `LivelyProperties.json`, with the values the panel saved.
+fn shader_settings(cfg: &Config, w: &Wallpaper) -> Vec<(String, Setting)> {
+    let values = cfg.values(w);
+    let Some(props) = w.props.as_ref().and_then(Value::as_object) else { return Vec::new() };
+    props
+        .iter()
+        .filter_map(|(name, p)| {
+            let v = values.get(name)?;
+            let setting = match p["type"].as_str()? {
+                "slider" | "dropdown" => Setting::Number(v.as_f64()? as f32),
+                "checkbox" => Setting::Number(if v.as_bool()? { 1.0 } else { 0.0 }),
+                "color" => {
+                    let hex = u32::from_str_radix(v.as_str()?.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
+                    Setting::Color([16, 8, 0].map(|shift| ((hex >> shift) & 0xff) as f32 / 255.0))
+                }
+                _ => return None,
+            };
+            Some((name.clone(), setting))
+        })
+        .collect()
+}
+
+/// The app's settings that a native wallpaper follows.
+/// The wallpaper after `current` in `ids`, going round; the first one if `current` isn't there.
+fn next_in<'a>(ids: &[&'a str], current: &str) -> Option<&'a str> {
+    let at = ids.iter().position(|id| *id == current).map_or(0, |i| i + 1);
+    ids.get(at % ids.len().max(1)).copied()
+}
+
+fn native_options(c: &Config, paused: bool) -> native::Options {
+    native::Options { fps: c.fps, brightness: c.brightness as f32, mouse: c.mouse, paused }
+}
+
+/// Lively passes live data as JSON text: `value` as a JavaScript string literal.
+fn js_text(value: &impl std::fmt::Display) -> String {
+    Value::String(value.to_string()).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rotation_goes_round() {
+        let ids = ["aurora", "tide", "vinyl"];
+        assert_eq!(next_in(&ids, "aurora"), Some("tide"));
+        assert_eq!(next_in(&ids, "vinyl"), Some("aurora"));
+        assert_eq!(next_in(&ids, "gone"), Some("aurora"));
+        assert_eq!(next_in(&[], "aurora"), None);
+    }
+}

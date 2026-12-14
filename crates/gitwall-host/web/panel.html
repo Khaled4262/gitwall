@@ -42,6 +42,7 @@ select,input[type=text]{width:100%;background:#262a33;color:inherit;border:1px s
 <div class="row"><span>Desktop icons</span><input type="checkbox" class="sw" id="icons" onchange="opt(this)"></div>
 <div class="row"><span>Clock</span><input type="checkbox" class="sw" id="clock" onchange="opt(this)"></div>
 <div class="row"><span>Calendar</span><input type="checkbox" class="sw" id="calendar" onchange="opt(this)"></div>
+<div class="row"><span>Change wallpaper</span><span class="seg" id="rotate"></span></div>
 <div class="row"><span>Wallpaper reacts to the mouse</span><input type="checkbox" class="sw" id="mouse" onchange="opt(this)"></div>
 
 <details id="propsBox"><summary>Wallpaper settings</summary><div id="side"></div></details>
@@ -67,6 +68,8 @@ function render(state) {
   if (document.activeElement !== $('brightness')) $('brightness').value = S.brightness;
   $('fps').innerHTML = [[30, '30'], [60, '60'], [120, '120'], [0, 'Max']].map(([v, t]) =>
     `<button class="${S.fps === v ? 'on' : ''}" onclick="send({cmd:'opt',key:'fps',value:${v}})">${t}</button>`).join('');
+  $('rotate').innerHTML = [[0, 'Never'], [15, '15 min'], [60, 'Hourly'], [1440, 'Daily']].map(([v, t]) =>
+    `<button class="${S.rotate === v ? 'on' : ''}" onclick="send({cmd:'opt',key:'rotate',value:${v}})">${t}</button>`).join('');
   const chips = S.displays.length > 1 ? [{name: '*', label: 'All displays'}, ...S.displays] : [];
   render.chips = chips;
   $('displays').innerHTML = chips.map((d, i) =>
@@ -88,25 +91,27 @@ function side(w) {
   if (!w) return;
   const vals = S.values[w.id] || {};
   let h = '';
-  for (const [k, p] of Object.entries(P)) {
-    const v = vals[k] ?? p.value, id = 'p_' + k, on = `onchange="prop('${esc(k)}',this)"`;
+  side.keys = Object.keys(P);
+  side.keys.forEach((k, n) => {
+    // Handlers refer to a setting by its position, so any setting name is safe in them.
+    const p = P[k], v = vals[k] ?? p.value, id = 'p_' + n, on = `onchange="prop(${n},this)"`;
     switch (p.type) {
-      case 'slider': h += `<label class="p" for="${id}">${esc(p.text)} <b id="${id}_v">${v}</b></label>
-        <input type="range" style="width:100%" id="${id}" min="${p.min}" max="${p.max}" step="${p.step || 1}" value="${v}" ${on}
+      case 'slider': h += `<label class="p" for="${id}">${esc(p.text)} <b id="${id}_v">${esc(v)}</b></label>
+        <input type="range" style="width:100%" id="${id}" min="${esc(p.min)}" max="${esc(p.max)}" step="${esc(p.step || 1)}" value="${esc(v)}" ${on}
           oninput="$('${id}_v').textContent=this.value">`; break;
       case 'checkbox': h += `<div class="row"><span>${esc(p.text)}</span><input type="checkbox" class="sw" id="${id}" ${v ? 'checked' : ''} ${on}></div>`; break;
       case 'dropdown': h += `<label class="p" for="${id}">${esc(p.text)}</label><select id="${id}" ${on}>${(p.items || []).map((t, i) =>
           `<option value="${i}" ${i == v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; break;
       case 'color': h += `<div class="row"><span>${esc(p.text)}</span><input type="color" id="${id}" value="${esc(v)}" ${on}></div>`; break;
       case 'textbox': h += `<label class="p" for="${id}">${esc(p.text)}</label><input type="text" id="${id}" value="${esc(v)}" ${on}>`; break;
-      case 'button': h += `<div class="row"><button onclick="send({cmd:'prop',id:side.w.id,key:'${esc(k)}',value:true,once:true})">${esc(p.value || p.text)}</button></div>`; break;
+      case 'button': h += `<div class="row"><button onclick="send({cmd:'prop',id:side.w.id,key:side.keys[${n}],value:true,once:true})">${esc(p.value || p.text)}</button></div>`; break;
       case 'label': h += `<p class="muted">${esc(p.value)}</p>`; break;
     }
-  }
+  });
   $('side').innerHTML = h + `<p><button onclick="send({cmd:'reset',id:side.w.id})">Reset to defaults</button></p>`;
 }
-function prop(k, el) {
-  const p = side.w.props[k];
+function prop(n, el) {
+  const k = side.keys[n], p = side.w.props[k];
   const value = p.type === 'checkbox' ? el.checked : (p.type === 'slider' || p.type === 'dropdown') ? +el.value : el.value;
   send({cmd: 'prop', id: side.w.id, key: k, value});
 }

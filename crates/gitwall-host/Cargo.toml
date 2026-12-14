@@ -1,0 +1,32 @@
+[package]
+name = "gitwall-host"
+description = "The gitwall app: tray, control panel, wallpaper windows behind the desktop icons, pausing and settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "gitwall"
+path = "src/main.rs"
+
+[dependencies]
+gitwall-render = { path = "../gitwall-render" }
+gitwall-scene = { path = "../gitwall-scene" }
+raw-window-handle = "0.6"
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tao = "0.38.0"
+tray-icon = "0.28.0"
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common", "Win32_Globalization", "Win32_Media_Audio", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Threading", "Win32_System_StationsAndDesktops", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_UI_Shell", "Win32_Security", "Win32_UI_HiDpi", "Win32_System_Power", "Win32_System_LibraryLoader", "Win32_System_Com", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Media_Control", "Storage_Streams", "Foundation"] }
+windows-future = "0.3"
+windows-numerics = "0.3"
+winreg = "0.56.0"
+wry = "0.58.2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+embed-resource = "3.0.12"

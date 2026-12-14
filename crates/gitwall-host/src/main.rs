@@ -1,11 +1,17 @@
 #![windows_subsystem = "windows"]
 //! gitwall: a small live wallpaper player for Windows.
 mod app;
+mod audio;
+mod bench;
 mod calendar;
+mod clock;
 mod config;
 mod desktop;
+mod feeds;
 mod input;
 mod library;
+mod native;
+mod picture;
 mod system;
 
 use app::{App, Event, VERSION};
@@ -23,7 +29,18 @@ fn main() {
     if !system::claim_single_instance() {
         return;
     }
-    let background = std::env::args().any(|a| a == system::BACKGROUND_FLAG);
+    if let Some(problem) = system::missing_requirement() {
+        rfd::MessageDialog::new()
+            .set_title("gitwall")
+            .set_description(problem)
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+        return;
+    }
+    let args: Vec<String> = std::env::args().collect();
+    let bench_secs =
+        args.iter().position(|a| a == bench::FLAG).map(|i| args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(30));
+    let background = bench_secs.is_some() || args.iter().any(|a| a == system::BACKGROUND_FLAG);
 
     // Our own pages and the WebView2 profile live in %LOCALAPPDATA%\gitwall. The profile is
     // cleared on start so an updated wallpaper is never served from an old cache.
@@ -51,6 +68,10 @@ fn main() {
         let _ = p.send_event(Event::Signal(signal));
     });
     let p = proxy.clone();
+    let wants = feeds::start(move |feed| {
+        let _ = p.send_event(Event::Feed(feed));
+    });
+    let p = proxy.clone();
     TrayIconEvent::set_event_handler(Some(move |e| {
         if matches!(e, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }) {
             let _ = p.send_event(Event::TrayClick);
@@ -71,21 +92,34 @@ fn main() {
         .build()
         .ok();
 
-    let mut app = App::new(cfg, &data_dir, web_dir, proxy, pause.clone());
+    let mut app = App::new(cfg, &data_dir, web_dir, proxy, pause.clone(), wants);
     app.build_screens();
     if !background || !app.has_wallpapers() {
         app.open_panel(&event_loop, false);
     }
+    let mut bench = bench_secs.map(|secs| bench::Bench::new(library::bundled(), secs, app.describe()));
     let mut next_tick = Instant::now() + TICK;
 
     event_loop.run(move |event, target, flow| {
         if Instant::now() >= next_tick {
             next_tick = Instant::now() + TICK;
             app.tick();
+            match bench.as_mut().map(bench::Bench::tick) {
+                Some(bench::Step::Show(id)) => app.show_everywhere(&id),
+                Some(bench::Step::Done(report)) => {
+                    let _ = std::fs::write(library::root().join("gitwall-bench.txt"), report);
+                    app.shutdown();
+                    tray.take();
+                    *flow = ControlFlow::Exit;
+                    return;
+                }
+                _ => {}
+            }
         }
         *flow = ControlFlow::WaitUntil(next_tick);
         match event {
             TaoEvent::UserEvent(Event::Ipc(msg)) => app.handle_ipc(&msg),
+            TaoEvent::UserEvent(Event::Feed(feed)) => app.handle_feed(feed),
             TaoEvent::UserEvent(Event::TrayClick) => app.open_panel(target, true),
             TaoEvent::UserEvent(Event::Signal(Signal::Open)) => app.open_panel(target, false),
             TaoEvent::UserEvent(Event::Signal(Signal::Quit)) => {

@@ -1,0 +1,24 @@
+{
+  "size": [1920, 1080],
+  "background": "#050a1a",
+  "images": { "far": "far.png", "mid": "mid.png", "near": "near.png" },
+  "layers": [
+    { "gradient": ["#040817", "#0c1834", "#243659"], "x": 960, "y": 540, "width": 1920, "height": 1080 },
+    { "emitter": { "image": "circle", "rate": 30, "max": 260, "life": [20, 40], "area": [0, 0, 1920, 640],
+                   "size": [1.5, 3.5], "pulse": [0.1, 0.4], "fade": 3, "color": "#dfe8ff" }, "parallax": 0.005 },
+    { "image": "glow", "x": 1450, "y": 230, "width": 560, "height": 560, "color": "#9fb6ff", "opacity": 0.3,
+      "blend": "add", "parallax": 0.01 },
+    { "image": "circle", "x": 1450, "y": 230, "width": 104, "height": 104, "color": "#f4f1de", "parallax": 0.01 },
+    { "image": "far", "x": 960, "y": 845, "parallax": 0.015 },
+    { "gradient": ["#22355a00", "#3a5480aa", "#22355a00"], "x": 960, "y": 780, "width": 2400, "height": 260,
+      "parallax": 0.02, "animate": { "opacity": [[0, 0.4], [14, 0.8], [28, 0.4]], "x": [[0, 930], [35, 990], [70, 930]] } },
+    { "image": "mid", "x": 960, "y": 900, "parallax": 0.03 },
+    { "emitter": { "image": "glow", "rate": 4, "max": 50, "life": [6, 12], "area": [0, 700, 1920, 280],
+                   "speed": [2, 8], "size": [16, 26], "wander": 12, "pulse": [0.2, 0.6], "fade": 2, "avoid": 140,
+                   "color": "#d8ff6a" }, "blend": "add", "parallax": 0.035 },
+    { "image": "near", "x": 960, "y": 935, "parallax": 0.05 },
+    { "emitter": { "image": "glow", "rate": 2, "max": 24, "life": [6, 12], "area": [0, 780, 1920, 300],
+                   "speed": [4, 12], "size": [34, 56], "wander": 20, "pulse": [0.2, 0.5], "fade": 2, "avoid": 180,
+                   "color": "#e4ff7a" }, "blend": "add", "parallax": 0.06 }
+  ]
+}

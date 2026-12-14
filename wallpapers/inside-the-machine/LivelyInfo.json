@@ -1,12 +1,12 @@
 {
   "AppVersion": "2.0.0.0",
   "Title": "Inside the Machine",
-  "Desc": "A living motherboard: spinning fans, RGB lighting and data racing between CPU, memory, SSD and graphics card. Hover a part to see what it does; click to send a burst of data.",
+  "Desc": "A living motherboard: spinning fans, RGB lighting and data racing between the parts, driven by how busy your own CPU, graphics card, memory and network are. Hover a part to see it; click to send a burst of data.",
   "Author": "gitwall",
   "License": "MIT",
   "Contact": "",
   "Type": 1,
   "FileName": "index.html",
-  "Arguments": null,
+  "Arguments": "--system-information",
   "IsAbsolutePath": false
 }

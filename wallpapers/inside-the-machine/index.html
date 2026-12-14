@@ -20,7 +20,7 @@
 'use strict';
 
 // ---------- Settings (gitwall / Lively properties) ----------
-const S = { fps: 30, activity: 1, fanSpeed: 1, rgb: true, rgbMode: 0, labels: true };
+const S = { fps: 30, activity: 1, fanSpeed: 1, rgb: true, rgbMode: 0, labels: true, readings: true };
 const RGB_HUES = [null, 186, 275, 0, 135]; // rainbow, cyan, purple, red, green
 
 const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
@@ -53,17 +53,17 @@ const PARTS = [
 ];
 const part = id => PARTS.find(p => p.id === id);
 const FANS = [
-  { x: 1760, y: 320, r: 130, blades: 9, a: 0, speed: 1.0 },
-  { x: 1760, y: 660, r: 130, blades: 9, a: 1, speed: 0.9 },
-  { x: 430, y: 890, r: 105, blades: 11, a: 2, speed: 1.3 },
-  { x: 800, y: 890, r: 105, blades: 11, a: 3, speed: 1.25 },
-  { x: 1170, y: 890, r: 105, blades: 11, a: 4, speed: 1.35 },
+  { x: 1760, y: 320, r: 130, blades: 9, a: 0, speed: 1.0, kind: 'cpu' },
+  { x: 1760, y: 660, r: 130, blades: 9, a: 1, speed: 0.9, kind: 'cpu' },
+  { x: 430, y: 890, r: 105, blades: 11, a: 2, speed: 1.3, kind: 'gpu' },
+  { x: 800, y: 890, r: 105, blades: 11, a: 3, speed: 1.25, kind: 'gpu' },
+  { x: 1170, y: 890, r: 105, blades: 11, a: 4, speed: 1.35, kind: 'gpu' },
 ];
 
 // ---------- Traces (copper buses between parts) ----------
 // A bus is n parallel lines from (x1,y1) to (x2,y2) with one 45° bend.
 const traces = [];
-function bus(x1, y1, x2, y2, n, gap, color, vertFirst = false) {
+function bus(kind, x1, y1, x2, y2, n, gap, color, vertFirst = false) {
   for (let i = 0; i < n; i++) {
     const o = (i - (n - 1) / 2) * gap;
     const a = vertFirst ? [x1 + o, y1] : [x1, y1 + o], b = vertFirst ? [x2 + o, y2] : [x2, y2 + o];
@@ -77,20 +77,23 @@ function bus(x1, y1, x2, y2, n, gap, color, vertFirst = false) {
     }
     let len = 0;
     for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
-    traces.push({ pts, len, color });
+    traces.push({ pts, len, color, kind });
   }
 }
 const CYAN = [78, 242, 255], AMBER = [255, 190, 80], VIOLET = [190, 140, 255];
-bus(840, 330, 950, 300, 8, 9, CYAN);              // CPU -> RAM
-bus(840, 480, 950, 520, 8, 9, CYAN);
-bus(700, 550, 700, 630, 6, 10, VIOLET, true);     // CPU -> SSD
-bus(640, 550, 470, 760, 10, 9, VIOLET, true);     // CPU -> GPU (PCIe x16)
-bus(980, 665, 1220, 640, 5, 9, VIOLET);           // SSD -> chipset
-bus(1410, 700, 1490, 850, 4, 10, AMBER, true);    // chipset -> SATA
-bus(1270, 350, 900, 200, 6, 9, AMBER);            // 24-pin -> VRM
-bus(380, 300, 570, 360, 6, 9, CYAN);              // I/O -> CPU
-bus(1300, 560, 1300, 500, 3, 10, AMBER, true);    // chipset -> power
-bus(1315, 730, 1180, 760, 6, 9, VIOLET, true);    // chipset -> GPU slot area
+// Each bus carries one kind of traffic; how busy it looks follows the live readings.
+bus('mem', 840, 330, 950, 300, 8, 9, CYAN);              // CPU -> RAM
+bus('mem', 840, 480, 950, 520, 8, 9, CYAN);
+bus('cpu', 700, 550, 700, 630, 6, 10, VIOLET, true);     // CPU -> SSD
+bus('gpu', 640, 550, 470, 760, 10, 9, VIOLET, true);     // CPU -> GPU (PCIe x16)
+bus('cpu', 980, 665, 1220, 640, 5, 9, VIOLET);           // SSD -> chipset
+bus('cpu', 1410, 700, 1490, 850, 4, 10, AMBER, true);    // chipset -> SATA
+bus('power', 1270, 350, 900, 200, 6, 9, AMBER);          // 24-pin -> VRM
+bus('net', 380, 300, 570, 360, 6, 9, CYAN);              // I/O -> CPU
+bus('power', 1300, 560, 1300, 500, 3, 10, AMBER, true);  // chipset -> power
+bus('net', 1315, 730, 1180, 760, 6, 9, VIOLET, true);    // chipset -> GPU slot area
+const KINDS = ['mem', 'cpu', 'gpu', 'net', 'power'];
+const byKind = Object.fromEntries(KINDS.map(k => [k, traces.filter(t => t.kind === k)]));
 
 // Points of trace t between distances d0 and d1 (follows the bends).
 function span(t, d0, d1) {
@@ -211,7 +214,6 @@ function drawBoard() {
   c.fillStyle = metal(c, cp.x, cp.y, cp.w, cp.h, 1.02); rect(c, cp.x, cp.y, cp.w, cp.h, 14); c.fill();
   c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 1.5; c.stroke();
   text(c, 'GW-9000X', cp.x + 24, cp.y + 46, 20, 'rgba(40,45,50,.75)');
-  text(c, '16-CORE  5.0 GHz', cp.x + 24, cp.y + 72, 13, 'rgba(40,45,50,.6)');
   text(c, 'DIFFUSED IN 2026', cp.x + 24, cp.y + cp.h - 46, 11, 'rgba(40,45,50,.5)');
   text(c, '9X4-2B71  ▲', cp.x + 24, cp.y + cp.h - 28, 11, 'rgba(40,45,50,.5)');
   for (let i = 0; i < 7; i++) capacitor(c, cp.x - 40 + i * 52, cp.y + cp.h + 46, 9);
@@ -310,6 +312,57 @@ function drawBoard() {
   text(c, 'CPU_FAN', 860, 150, 11); text(c, 'DIMM_A1-A4', 950, 135, 11); text(c, 'CHA_FAN1', 1600, 165, 11); text(c, 'CHA_FAN2', 1600, 505, 11);
 }
 
+// ---------- Live readings ----------
+// gitwall (or Lively) calls livelySystemInformation every second because LivelyInfo.json asks for
+// --system-information. Until the first reading, or in a plain browser, the board idles on its own.
+let live = null;
+const level = { cpu: 0.3, gpu: 0.2, mem: 0.3, net: 0.1, power: 0.25 }, target = { ...level };
+window.livelySystemInformation = json => {
+  const d = typeof json === 'string' ? JSON.parse(json) : json;
+  live = d;
+  target.cpu = d.CurrentCpu / 100;
+  target.gpu = d.CurrentGpu3D / 100;
+  target.mem = Math.min(1, target.cpu * 0.7 + (1 - d.CurrentRamAvail / d.TotalRam) * 0.3);
+  // 10 MB/s or more is a full bus.
+  target.net = Math.min(1, Math.log10(1 + (d.CurrentNetDown + d.CurrentNetUp) / 1024) / 4);
+  target.power = (target.cpu + target.gpu) / 2;
+};
+const pct = v => `${Math.round(v)}%`;
+const gb = mb => (mb / 1024).toFixed(1);
+function rate(bytes) {
+  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB/s` : `${Math.round(bytes / 1024)} KB/s`;
+}
+// Hover text for a part: the real hardware and how busy it is, once readings arrive.
+function info(p) {
+  if (!live) return p.info;
+  const threads = navigator.hardwareConcurrency;
+  switch (p.id) {
+    case 'cpu': return `${live.NameCpu}<br>${threads} threads · ${pct(live.CurrentCpu)} busy`;
+    case 'ram': return `${gb(live.TotalRam - live.CurrentRamAvail)} of ${gb(live.TotalRam)} GB in use`;
+    case 'gpu': return `${live.NameGpu}<br>${pct(live.CurrentGpu3D)} busy`;
+    case 'io': return `${live.NameNetCard || 'Network'}<br>↓ ${rate(live.CurrentNetDown)} · ↑ ${rate(live.CurrentNetUp)}`;
+    default: return p.info;
+  }
+}
+// Small glowing readouts printed on the parts.
+function readouts() {
+  if (!live || !S.readings) return;
+  const cp = part('cpu'), ram = part('ram'), gp = part('gpu'), io = part('io');
+  ctx.save();
+  ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 12; ctx.fillStyle = '#bff8ff';
+  ctx.textAlign = 'center';
+  ctx.font = '600 54px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(pct(live.CurrentCpu), cp.x + cp.w / 2, cp.y + cp.h / 2 + 18);
+  ctx.font = '13px Consolas, "Cascadia Mono", monospace';
+  ctx.fillText('CPU', cp.x + cp.w / 2, cp.y + cp.h / 2 - 34);
+  ctx.fillText(`${gb(live.TotalRam - live.CurrentRamAvail)} / ${gb(live.TotalRam)} GB`, ram.x + 85, ram.y - 44);
+  ctx.fillText(`↓ ${rate(live.CurrentNetDown)}`, io.x + io.w / 2, io.y + io.h - 64);
+  ctx.fillText(`↑ ${rate(live.CurrentNetUp)}`, io.x + io.w / 2, io.y + io.h - 46);
+  ctx.textAlign = 'left'; ctx.font = '600 22px "Segoe UI", system-ui, sans-serif';
+  ctx.fillText(`GPU ${pct(live.CurrentGpu3D)}`, gp.x + 30, gp.y + 66);
+  ctx.restore();
+}
+
 // ---------- Animation ----------
 const pulses = [];
 function spawnPulse(t, fast) {
@@ -351,7 +404,8 @@ function drawFan(f, time) {
   }
 }
 
-let hover = null, last = performance.now(), time = 0, spawnAcc = 0;
+let hover = null, last = performance.now(), time = 0;
+const spawnAcc = Object.fromEntries(KINDS.map(k => [k, 0]));
 function frame(now) {
   requestAnimationFrame(frame);
   if (now - last < 1000 / S.fps - 2) return;
@@ -365,15 +419,22 @@ function frame(now) {
   ctx.setTransform(scale * DPR, 0, 0, scale * DPR, ox * DPR, oy * DPR);
 
   // CPU warmth: a slow glow under the heat spreader edges
-  const cp = part('cpu'), load = 0.5 + 0.5 * Math.sin(time * 0.4) * Math.sin(time * 0.13);
+  if (!live) { // idle demo: a slow, made-up load
+    const sim = 0.5 + 0.5 * Math.sin(time * 0.4) * Math.sin(time * 0.13);
+    Object.assign(target, { cpu: sim, gpu: sim * 0.7, mem: sim * 0.8, net: 0.2, power: sim * 0.85 });
+  }
+  for (const k of KINDS) level[k] += (target[k] - level[k]) * Math.min(1, dt * 3);
+  const cp = part('cpu'), load = level.cpu;
   ctx.globalCompositeOperation = 'lighter';
   const hg = ctx.createRadialGradient(cp.x + cp.w / 2, cp.y + cp.h / 2, cp.w * 0.45, cp.x + cp.w / 2, cp.y + cp.h / 2, cp.w * 0.85);
   hg.addColorStop(0, `rgba(255,120,40,${0.12 + load * 0.18})`); hg.addColorStop(1, 'rgba(255,120,40,0)');
   ctx.fillStyle = hg; ctx.fillRect(cp.x - cp.w * 0.4, cp.y - cp.h * 0.4, cp.w * 1.8, cp.h * 1.8);
 
   // data pulses
-  spawnAcc += dt * 26 * S.activity * (0.6 + load);
-  while (spawnAcc > 1) { spawnAcc--; spawnPulse(traces[(rnd() * traces.length) | 0]); }
+  for (const k of KINDS) {
+    spawnAcc[k] += dt * S.activity * (0.5 + 14 * level[k]);
+    while (spawnAcc[k] > 1) { spawnAcc[k]--; spawnPulse(byKind[k][(rnd() * byKind[k].length) | 0]); }
+  }
   ctx.lineCap = 'round';
   for (let i = pulses.length - 1; i >= 0; i--) {
     const p = pulses[i];
@@ -407,7 +468,9 @@ function frame(now) {
   ctx.globalCompositeOperation = 'source-over';
 
   // fans
-  for (const f of FANS) { f.a += dt * f.speed * 9 * S.fanSpeed; drawFan(f, time); }
+  for (const f of FANS) { f.a += dt * f.speed * 9 * S.fanSpeed * (0.3 + 1.4 * level[f.kind]); drawFan(f, time); }
+
+  readouts();
 
   // highlight the part under the mouse
   if (hover && S.labels) {
@@ -425,7 +488,7 @@ function partAt(e) {
 window.addEventListener('pointermove', e => {
   hover = partAt(e);
   if (hover && S.labels) {
-    tip.innerHTML = `<b>${hover.name}</b>${hover.info}`;
+    tip.innerHTML = `<b>${hover.name}</b>${info(hover)}`;
     tip.style.left = Math.min(e.clientX + 18, W - 300) + 'px'; tip.style.top = Math.min(e.clientY + 18, H - 80) + 'px';
     tip.style.opacity = 1;
   } else tip.style.opacity = 0;
@@ -454,6 +517,7 @@ window.livelyPropertyListener = (name, val) => {
     case 'rgb': S.rgb = !!val; break;
     case 'rgbMode': S.rgbMode = +val; break;
     case 'labels': S.labels = !!val; if (!val) tip.style.opacity = 0; break;
+    case 'readings': S.readings = !!val; break;
     case 'fps': S.fps = [30, 60][+val] || 30; break;
   }
 };

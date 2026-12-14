@@ -23,6 +23,8 @@ pub struct Config {
     pub calendar: bool,
     /// Pass mouse moves and clicks on the desktop through to the wallpaper.
     pub mouse: bool,
+    /// Minutes between changing each display to the next wallpaper; 0 keeps the same one.
+    pub rotate: u32,
 }
 
 impl Default for Config {
@@ -39,6 +41,7 @@ impl Default for Config {
             clock: false,
             calendar: false,
             mouse: true,
+            rotate: 0,
         }
     }
 }
@@ -52,9 +55,13 @@ impl Config {
         fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
     }
 
+    /// Written to a temporary file first, so a crash mid-write never leaves a broken settings file.
     pub fn save(&self) {
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(path(), json);
+        let temp = path().with_extension("json.tmp");
+        if let Ok(json) = serde_json::to_string_pretty(self)
+            && fs::write(&temp, json).is_ok()
+        {
+            let _ = fs::rename(temp, path());
         }
     }
 
@@ -91,6 +98,7 @@ mod tests {
                 "night": { "type": "checkbox", "value": false },
                 "info": { "type": "label" }
             })),
+            feeds: Default::default(),
         };
         let mut cfg = Config::default();
         cfg.props.insert("pond".into(), Map::from_iter([("fish".to_string(), Value::from(25))]));

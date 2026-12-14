@@ -6,6 +6,7 @@
 /gitwall
 gitwall-settings.json
 gitwall-log.txt
+gitwall-bench.txt
 
 # OS and editor files
 Thumbs.db

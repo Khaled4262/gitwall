@@ -3,8 +3,10 @@ use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32Wind
 use std::num::NonZeroIsize;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{DPI_HOSTING_BEHAVIOR_MIXED, GetDpiForWindow, SetThreadDpiHostingBehavior};
+use windows::Win32::UI::Shell::{DSS_SLIDESHOW, DesktopWallpaper, IDesktopWallpaper};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -57,7 +59,7 @@ pub fn monitors() -> Vec<Monitor> {
     list
 }
 
-/// A plain black window that hosts one wallpaper's WebView.
+/// A plain black window that shows one wallpaper: a WebView in it, or GPU drawing on it.
 pub struct Host(pub HWND);
 
 impl Host {
@@ -97,6 +99,18 @@ impl Host {
     pub fn show(&self, on: bool) {
         unsafe {
             let _ = ShowWindow(self.0, if on { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+
+    /// Remove what the last wallpaper left in the window: a closed WebView keeps its (empty)
+    /// container window, which would cover anything drawn on this one.
+    pub fn clear(&self) {
+        unsafe {
+            while let Ok(child) = GetWindow(self.0, GW_CHILD) {
+                if DestroyWindow(child).is_err() {
+                    break;
+                }
+            }
         }
     }
 
@@ -214,6 +228,22 @@ impl Desktop {
         format!("desktop: {mode}, parent {} dpi {}", class_of(self.parent), unsafe { GetDpiForWindow(self.parent) })
     }
 
+    /// Repaint the normal Windows wallpaper after our windows are gone. The raised desktop does
+    /// this by itself. The classic WorkerW can keep showing our last frame, so Windows is asked to
+    /// apply its current picture again, unless a slideshow runs: that would replace it with one picture.
+    pub fn restore_wallpaper(&self) {
+        if self.raised || slideshow() {
+            return;
+        }
+        unsafe {
+            let mut path = [0u16; 260];
+            let p = path.as_mut_ptr() as *mut _;
+            let none = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
+            let _ = SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(p), none);
+            let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(p), none);
+        }
+    }
+
     /// Show or hide the desktop icons.
     pub fn show_icons(&self, on: bool) {
         if self.defview.is_invalid() {
@@ -238,6 +268,16 @@ unsafe extern "system" fn find_defview(top: HWND, out: LPARAM) -> BOOL {
         }
     }
     TRUE
+}
+
+/// True if the Windows background is set to a slideshow.
+fn slideshow() -> bool {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        CoCreateInstance::<_, IDesktopWallpaper>(&DesktopWallpaper, None, CLSCTX_ALL)
+            .and_then(|w| w.GetStatus())
+            .is_ok_and(|status| status.0 & DSS_SLIDESHOW.0 != 0)
+    }
 }
 
 /// Class name of a window, e.g. "Progman".
@@ -277,17 +317,6 @@ pub fn covered_monitor() -> Option<Rect> {
         let m = mi.rcMonitor;
         let full = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
         (full || IsZoomed(fg).as_bool()).then(|| Rect::from_win(m))
-    }
-}
-
-/// Repaint the normal Windows wallpaper (otherwise the last frame stays on screen after we quit).
-pub fn restore_wallpaper() {
-    unsafe {
-        let mut path = [0u16; 260];
-        let p = path.as_mut_ptr() as *mut _;
-        let none = SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0);
-        let _ = SystemParametersInfoW(SPI_GETDESKWALLPAPER, path.len() as u32, Some(p), none);
-        let _ = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, Some(p), none);
     }
 }
 

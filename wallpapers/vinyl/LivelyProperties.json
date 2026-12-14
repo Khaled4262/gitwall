@@ -1,0 +1,6 @@
+{
+  "rpm": { "type": "dropdown", "value": 0, "text": "Record speed", "items": ["33⅓ rpm", "45 rpm"] },
+  "wood": { "type": "dropdown", "value": 0, "text": "Turntable wood", "items": ["Walnut", "Ebony", "Oak"] },
+  "caption": { "type": "checkbox", "value": true, "text": "Show the song beside the turntable" },
+  "tint": { "type": "checkbox", "value": true, "text": "Tint the room with the album cover's colours" }
+}
