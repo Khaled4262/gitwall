@@ -417,7 +417,7 @@ mod tests {
     fn the_cookbook_scenes_read() {
         let book = include_str!("../../../docs/cookbook.md");
         let scenes: Vec<&str> = book
-            .split("```json\n")
+            .split("```json")
             .skip(1)
             .filter_map(|r| r.split("```").next())
             .filter(|r| r.contains("\"layers\""))

@@ -244,7 +244,7 @@ mod tests {
         let gpu = Gpu::new().expect("a graphics adapter");
         let book = include_str!("../../../docs/cookbook.md");
         let settings = [("speed".to_string(), Setting::Number(1.0)), ("tint".to_string(), Setting::Color([1.0; 3]))];
-        let recipes: Vec<&str> = book.split("```wgsl\n").skip(1).filter_map(|r| r.split("```").next()).collect();
+        let recipes: Vec<&str> = book.split("```wgsl").skip(1).filter_map(|r| r.split("```").next()).collect();
         assert!(recipes.len() >= 5);
         for code in recipes {
             if let Err(e) = Shader::new(&gpu, wgpu::TextureFormat::Bgra8Unorm, code, &settings) {

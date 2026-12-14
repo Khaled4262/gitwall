@@ -143,6 +143,7 @@ fn title_of(name: &str) -> String {
 /// They are rewritten on every start so updates reach users; `quotes.js` is the user's to edit.
 const BUNDLED: &[(&str, &[u8], bool)] = &[
     ("koi-pond/index.html", include_bytes!("../../../wallpapers/koi-pond/index.html"), true),
+    ("koi-pond/koi.js", include_bytes!("../../../wallpapers/koi-pond/koi.js"), true),
     ("koi-pond/LivelyInfo.json", include_bytes!("../../../wallpapers/koi-pond/LivelyInfo.json"), true),
     ("koi-pond/LivelyProperties.json", include_bytes!("../../../wallpapers/koi-pond/LivelyProperties.json"), true),
     ("koi-pond/preview.jpg", include_bytes!("../../../wallpapers/koi-pond/preview.jpg"), true),

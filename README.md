@@ -24,6 +24,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
 - Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction
 - Pauses behind full-screen or maximized apps, on battery, while the screen is locked and over Remote Desktop, and frees memory while paused
+- Reloads a web wallpaper by itself if its page crashes or stops responding
 - Portable: settings are saved next to the exe, so you can copy the folder to another PC
 
 ## Install
