@@ -98,6 +98,33 @@ pub fn walls_dir() -> PathBuf {
     root().join("wallpapers")
 }
 
+/// A file in `dir` that names a wallpaper while it loads, so that one that crashed or hung gitwall
+/// as it loaded is known at the next start, rather than crashing it again.
+pub struct Loading(PathBuf);
+
+impl Loading {
+    pub fn new(dir: &Path, id: &str) -> Loading {
+        let path = dir.join(&consent::sha256(id.as_bytes())[..16]);
+        let _ = fs::create_dir_all(dir);
+        let _ = fs::write(&path, id);
+        Loading(path)
+    }
+
+    /// The wallpapers that were still loading when gitwall last stopped. Forgets them.
+    pub fn unfinished(dir: &Path) -> Vec<String> {
+        let files = fs::read_dir(dir).into_iter().flatten().flatten();
+        let ids = files.filter_map(|f| fs::read_to_string(f.path()).ok()).collect();
+        let _ = fs::remove_dir_all(dir);
+        ids
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// Percent-encode every byte of `text` except ASCII letters, digits and `keep`.
 fn escape(text: &str, keep: &[u8]) -> String {
     let mut s = String::new();
@@ -571,6 +598,17 @@ mod tests {
         unpack(&linked, &dir.join("linked")).unwrap();
         assert!(dir.join("linked/index.html").is_file() && fs::symlink_metadata(dir.join("linked/home")).is_err());
         assert!(!dir.join("bomb").exists() && !dir.join("crowd").exists());
+    }
+
+    #[test]
+    fn wallpapers_that_never_finished_loading_are_known_once() {
+        let dir = std::env::temp_dir().join("gitwall-test-loading");
+        let _ = fs::remove_dir_all(&dir);
+        let crashed = Loading::new(&dir, "crashed");
+        drop(Loading::new(&dir, "loaded"));
+        std::mem::forget(crashed);
+        assert_eq!(Loading::unfinished(&dir), ["crashed"]);
+        assert!(Loading::unfinished(&dir).is_empty());
     }
 
     #[test]

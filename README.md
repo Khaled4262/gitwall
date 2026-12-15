@@ -25,7 +25,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
 - Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction
 - Pauses behind full-screen or maximized apps, on battery, while the screen is locked and over Remote Desktop, and frees memory while paused
-- Reloads a web wallpaper by itself if its page crashes or stops responding
+- Reloads a web wallpaper by itself if its page crashes or stops responding, and leaves out a wallpaper that keeps crashing until you choose it again
 - Portable: settings are saved next to the exe, so you can copy the folder to another PC
 
 ## Install
@@ -38,7 +38,7 @@ Open gitwall from the Start menu, the desktop shortcut or the tray icon to get b
 
 To update, run the new `gitwall.exe`. It replaces the running copy by itself.
 
-If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It lists each monitor and where gitwall placed its window.
+If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It lists each monitor and where gitwall placed its window, and any wallpaper it left out and why: one that crashed or froze gitwall while loading isn't loaded at the next start, and one whose page stopped working three times in a minute isn't loaded again, until you choose it in the panel.
 
 gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 already include.
 

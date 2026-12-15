@@ -4,6 +4,7 @@
 use crate::clock::{self, Cards};
 use crate::desktop::Rect;
 use crate::feeds::Wants;
+use crate::library::Loading;
 use gitwall_render::{Canvas, Globals, Gpu, RenderPass, Setting, Shader, Sprite, Sprites, Texture, TextureFormat};
 use gitwall_scene::{Image, Scene};
 use std::path::{Path, PathBuf};
@@ -46,7 +47,8 @@ pub struct Native {
 
 impl Native {
     /// Start drawing `painting` into `hwnd`, which covers `rect`. Returns what is wrong if the
-    /// wallpaper can't be drawn, such as a mistake in a shader.
+    /// wallpaper can't be drawn, such as a mistake in a shader. `loading` is kept until it is built,
+    /// even if that takes longer than `start` waits.
     pub fn start(
         gpu: Arc<Gpu>,
         hwnd: isize,
@@ -54,6 +56,7 @@ impl Native {
         painting: Painting,
         options: Options,
         feeds: Arc<Wants>,
+        loading: Loading,
     ) -> Result<Native, String> {
         let (send, receive) = channel();
         let (report, result) = channel();
@@ -65,6 +68,7 @@ impl Native {
             // while the thread finishes and drops its canvas without drawing.
             let made = unsafe { Canvas::new(gpu.clone(), hwnd, rect.w as u32, rect.h as u32) }
                 .and_then(|canvas| Drawing::new(&gpu, canvas.format(), &painting).map(|d| (canvas, d)));
+            drop(loading);
             match made {
                 Ok((canvas, drawing)) => {
                     if report.send(Ok(())).is_ok() {

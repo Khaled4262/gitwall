@@ -38,3 +38,4 @@ The first release.
 - A scene picture larger than 8192 pixels on a side gets a message instead of taking all the memory.
 - An added zip may unpack to at most 2 GB and 10,000 files, a zip bomb gets a message instead of filling the disk, and links in a zip are left out.
 - A shader or scene that takes more than ten seconds to start gets a message instead of freezing gitwall.
+- A wallpaper that crashed or froze gitwall while loading is left out at the next start, and a web wallpaper whose page stops working three times in a minute is no longer reloaded, until chosen again in the panel; `gitwall-log.txt` says why.

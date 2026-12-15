@@ -5,13 +5,13 @@ use crate::consent::{self, Grant};
 use crate::desktop::{self, Desktop, Host, Monitor};
 use crate::feeds::{Feed, Wants};
 use crate::layer::CardLayer;
-use crate::library::{self, Feeds, Kind, Wallpaper};
+use crate::library::{self, Feeds, Kind, Loading, Wallpaper};
 use crate::native::{self, Native, Painting};
 use crate::picture::Picture;
 use crate::{calendar, input, system};
 use gitwall_render::Setting;
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -156,6 +156,14 @@ fn watch_failures(view: &WebView, host: isize, proxy: EventLoopProxy<Event>) {
     }
 }
 
+/// Note that a page failed at `now`. True once that is the third time within a minute, when
+/// loading it again would only fail again.
+fn failing(crashes: &mut Vec<Instant>, now: Instant) -> bool {
+    crashes.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+    crashes.push(now);
+    crashes.len() >= 3
+}
+
 struct Screen {
     monitor: Monitor,
     // The page or the GPU drawing that shows the wallpaper. Declared before `host` so they are
@@ -178,6 +186,8 @@ struct Screen {
     files: String,
     /// Its page failed: it is loaded again at the next tick.
     failed: bool,
+    /// When its page last failed, to tell a page that keeps failing.
+    crashes: Vec<Instant>,
 }
 
 impl Screen {
@@ -198,6 +208,10 @@ pub struct App {
     lib: Vec<Wallpaper>,
     /// Wallpapers in the library that can't be shown, by id, with the reason.
     skipped: Vec<(String, String)>,
+    /// Wallpapers not shown until chosen again, as they crashed gitwall or kept crashing.
+    left_out: BTreeMap<String, &'static str>,
+    /// Where each wallpaper is noted while it loads (see `Loading`).
+    loading: PathBuf,
     desktop: Option<Desktop>,
     screens: Vec<Screen>,
     panel: Option<(Window, WebView)>,
@@ -240,10 +254,15 @@ impl App {
             cfg.save();
         }
         let events = if cfg.calendar { calendar::events() } else { Vec::new() };
+        let loading = data_dir.join("loading");
+        let why = "gitwall stopped while loading it last time; choose it in the panel to try again";
+        let left_out = Loading::unfinished(&loading).into_iter().map(|id| (id, why)).collect();
         App {
             cfg,
             lib,
             skipped,
+            left_out,
+            loading,
             desktop: None,
             screens: Vec::new(),
             panel: None,
@@ -317,6 +336,7 @@ impl App {
                 feeds: Feeds::default(),
                 files: String::new(),
                 failed: false,
+                crashes: Vec::new(),
             });
         }
         let problems = self.load_wallpapers();
@@ -347,6 +367,9 @@ impl App {
         for (id, why) in &self.skipped {
             log += &format!("\nproblem: {id} is left out: {why}");
         }
+        for (id, why) in &self.left_out {
+            log += &format!("\nproblem: {id} is left out: {why}");
+        }
         for p in problems {
             log += &format!("\nproblem: {p}");
         }
@@ -368,13 +391,18 @@ impl App {
             s.unload();
             s.host.clear();
             s.paused = false;
+            if s.wallpaper != want {
+                s.crashes.clear();
+            }
             s.wallpaper = want;
             s.feeds = Feeds::default();
-            if let Some(mut w) = self.lib.iter().find(|w| w.id == s.wallpaper).cloned() {
+            let shown = self.lib.iter().find(|w| w.id == s.wallpaper && !self.left_out.contains_key(&w.id));
+            if let Some(mut w) = shown.cloned() {
+                let loading = Loading::new(&self.loading, &w.id);
                 s.files = w.fingerprint();
                 w.feeds = self.permitted(&w, &s.files);
                 if matches!(w.kind, Kind::Shader | Kind::Scene) {
-                    match self.native_view(s, &w) {
+                    match self.native_view(s, &w, loading) {
                         Ok(n) => {
                             n.cards(self.cards(s));
                             s.native = Some(n);
@@ -414,7 +442,7 @@ impl App {
         problems
     }
 
-    fn native_view(&mut self, s: &Screen, w: &Wallpaper) -> Result<Native, String> {
+    fn native_view(&mut self, s: &Screen, w: &Wallpaper, loading: Loading) -> Result<Native, String> {
         let gpu = match &self.gpu {
             Some(g) => g.clone(),
             None => self.gpu.insert(gitwall_render::Gpu::new()?).clone(),
@@ -432,6 +460,7 @@ impl App {
             painting,
             native_options(&self.cfg, false),
             self.wants.clone(),
+            loading,
         )
     }
 
@@ -636,14 +665,18 @@ impl App {
     /// Runs every 1.5 s: follows monitor changes, Explorer restarts and full-screen apps.
     pub fn tick(&mut self) {
         if self.screens.iter().any(|s| s.failed) {
+            let now = Instant::now();
             for s in self.screens.iter_mut().filter(|s| s.failed) {
                 s.failed = false;
                 s.unload();
+                if failing(&mut s.crashes, now) {
+                    s.crashes.clear();
+                    let why = "its page stopped working three times in a minute; choose it in the panel to try again";
+                    self.left_out.insert(s.wallpaper.clone(), why);
+                }
             }
             let problems = self.load_wallpapers();
-            if !problems.is_empty() {
-                self.write_log(&problems);
-            }
+            self.write_log(&problems);
         }
         for p in self.screens.iter_mut().filter_map(|s| s.picture.as_mut()) {
             p.tick();
@@ -926,6 +959,7 @@ impl App {
     }
 
     fn set_wallpaper(&mut self, display: &str, id: &str) {
+        self.left_out.remove(id);
         for s in &self.screens {
             if display == "*" || display == s.monitor.name {
                 self.cfg.displays.insert(s.monitor.name.clone(), id.to_string());
@@ -1108,6 +1142,16 @@ fn js_text(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_that_keeps_failing_is_left_out() {
+        let (mut crashes, start) = (Vec::new(), Instant::now());
+        let at = |secs| start + Duration::from_secs(secs);
+        assert!(!failing(&mut crashes, at(0)));
+        assert!(!failing(&mut crashes, at(30)));
+        assert!(!failing(&mut crashes, at(61)), "the first failure is over a minute old");
+        assert!(failing(&mut crashes, at(80)));
+    }
 
     #[test]
     fn pages_stay_on_their_own_host() {
