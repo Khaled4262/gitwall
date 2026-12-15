@@ -21,7 +21,10 @@ use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::IconExtWindows;
 use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use tray_icon::menu::{CheckMenuItem, MenuId};
-use wry::{DragDropEvent, MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
+use wry::{
+    DragDropEvent, MemoryUsageLevel, PermissionResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    WebViewExtWindows,
+};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a shader or scene stays hidden before it frees the graphics card's memory.
@@ -73,6 +76,37 @@ fn map_hosts(view: &WebView, hosts: &[(&str, &Path)]) {
 /// show instead.
 fn from_panel(uri: &str) -> bool {
     uri == PANEL
+}
+
+/// A page that may not download files, use the camera, microphone, location or any other device,
+/// or fill in forms with what it saw before.
+fn guarded(ctx: &mut WebContext) -> WebViewBuilder<'_> {
+    WebViewBuilder::new_with_web_context(ctx)
+        .with_permission_handler(|_| PermissionResponse::Deny)
+        .with_download_started_handler(|_, _| false)
+        .with_general_autofill_enabled(false)
+}
+
+/// Keep a page's links to other apps (`mailto:`, `ms-settings:` and the like) from opening them.
+fn no_other_apps(view: &WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows::core::Interface;
+    let handler = webview2_com::LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+        if let Some(args) = args {
+            unsafe { args.SetCancel(true)? };
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    if let Ok(view) = view.webview().cast::<ICoreWebView2_18>() {
+        let _ = unsafe { view.add_LaunchingExternalUriScheme(&handler, &mut token) };
+    }
+}
+
+/// Where a wallpaper's page may go: a website anywhere on https, any other page only around its own
+/// host.
+fn reach(w: &Wallpaper) -> String {
+    if w.kind == Kind::Url { "https://".into() } else { w.url.split_inclusive('/').take(3).collect() }
 }
 
 /// Tell the main loop when the page's renderer or browser process exits or stops responding.
@@ -382,13 +416,18 @@ impl App {
             "addEventListener('load', () => {{ const p = {settings}; \
              if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} }})"
         );
-        let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
+        let reach = reach(w);
+        let view = guarded(&mut self.ctx)
             .with_initialization_script_for_main_only(overlay, true)
             .with_initialization_script_for_main_only(apply_settings, true)
             .with_autoplay(true)
             .with_background_color((0, 0, 0, 255))
+            .with_incognito(true)
+            .with_default_context_menus(false)
+            .with_navigation_handler(move |url| url.starts_with(&reach))
             .build(host)
             .ok()?;
+        no_other_apps(&view);
         match w.kind {
             Kind::Web => map_hosts(&view, &[(&library::site(&w.id), &self.site_folder(w))]),
             Kind::Video | Kind::Image => map_hosts(
@@ -667,7 +706,7 @@ impl App {
         }
         let Ok(window) = builder.build(target) else { return };
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
-        let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
+        let view = guarded(&mut self.ctx)
             .with_background_color((22, 24, 29, 255))
             .with_navigation_handler(|url| url == PANEL)
             // A file dropped on the panel is added to the library, instead of being opened in its place.
@@ -684,6 +723,7 @@ impl App {
             })
             .build(&window);
         if let Ok(view) = view {
+            no_other_apps(&view);
             map_hosts(&view, &[("app.example", &self.web_dir.join("panel")), ("gw.example", &library::walls_dir())]);
             let _ = view.load_url(PANEL);
             self.panel = Some((window, view));
@@ -1016,6 +1056,29 @@ fn js_text(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_stay_on_their_own_host() {
+        let page = |kind, url: &str| Wallpaper {
+            id: "pond".into(),
+            title: "Pond".into(),
+            kind,
+            url: url.into(),
+            thumb: None,
+            props: None,
+            feeds: Feeds::default(),
+            files: String::new(),
+        };
+        let pond = reach(&page(Kind::Web, "https://pond-0123.example/index.html"));
+        assert!("https://pond-0123.example/next.html".starts_with(&pond));
+        for away in ["https://pond-0123.example.evil.com/", "https://other.example/", "http://pond-0123.example/"] {
+            assert!(!away.starts_with(&pond), "{away}");
+        }
+        let video = reach(&page(Kind::Video, "https://player.example/player.html?src=x"));
+        assert_eq!(video, "https://player.example/");
+        let site = reach(&page(Kind::Url, "https://example.com/"));
+        assert!("https://news.example.org/".starts_with(&site) && !"http://example.com/".starts_with(&site));
+    }
 
     #[test]
     fn only_the_panel_page_gives_orders() {
