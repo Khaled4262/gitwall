@@ -26,9 +26,10 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --check
-      - run: cargo clippy --release --all-targets -- -D warnings
+      # --locked: build with the versions in Cargo.lock, or fail if it is out of date.
+      - run: cargo clippy --locked --release --all-targets -- -D warnings
       # The runner has no graphics card: the shader test uses Windows' software renderer (WARP).
-      - run: cargo test --release
+      - run: cargo test --locked --release
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

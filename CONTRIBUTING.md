@@ -12,7 +12,7 @@ cargo clippy --release --all-targets -- -D warnings
 cargo test --release
 ```
 
-GitHub runs the same three checks on every push and pull request. Changes to the app also need the app check, which runs gitwall on your desktop for about two minutes (see [TESTING.md](TESTING.md)):
+GitHub runs the same three checks on every push and pull request, with `--locked`: it builds with the versions in `Cargo.lock`, so commit `Cargo.lock` with any change to a dependency. Changes to the app also need the app check, which runs gitwall on your desktop for about two minutes (see [TESTING.md](TESTING.md)):
 
 ```
 cargo build --release

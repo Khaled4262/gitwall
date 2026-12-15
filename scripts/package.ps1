@@ -12,7 +12,7 @@ $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$HOME\.cargo" }
 $env:RUSTFLAGS = "-C target-feature=+crt-static -C control-flow-guard " +
     "--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=gitwall --remap-path-prefix=$cargoHome=cargo -C link-arg=/PDBALTPATH:gitwall.pdb"
 $env:CARGO_TARGET_DIR = 'target\package'
-try { cargo build --release; if ($LASTEXITCODE) { throw 'Build failed' } }
+try { cargo build --locked --release; if ($LASTEXITCODE) { throw 'Build failed' } }
 finally { Remove-Item Env:RUSTFLAGS, Env:CARGO_TARGET_DIR }
 
 # The exe must have what .cargo\config.toml and build.rs ask for: the C runtime built in, Control
