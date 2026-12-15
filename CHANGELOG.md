@@ -50,3 +50,4 @@ The first release.
 - Each release zip has a signed attestation that GitHub built it from the released code; check it with `gh attestation verify`.
 - `gitwall-log.txt` writes paths from the gitwall folder (`.\`) or the user's folder (`%USERPROFILE%`), so a log attached to an issue doesn't show the Windows user name.
 - gitwall makes its Start menu shortcut only when it's missing or opens another copy, instead of rewriting it at every start over any change made to it.
+- Every built-in web wallpaper has a Content Security Policy, as Koi Pond had: it runs only its own script files and loads nothing from anywhere, apart from the cover Vinyl gets with the song.
