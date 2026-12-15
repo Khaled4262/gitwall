@@ -28,3 +28,4 @@ The first release.
 - Only the panel window can load the control panel's page. The media player that shows videos and pictures has a host of its own.
 - A wallpaper's `LivelyInfo.json` can name only files inside the wallpaper's own folder. gitwall leaves out one that names another file on the PC or a network share, and says why in `gitwall-log.txt` or when it is added.
 - A scene shows only pictures from its own folder. One that names any other file doesn't load, and gitwall says why.
+- gitwall reads `calendar.json` only while the calendar is on.

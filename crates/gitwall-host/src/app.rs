@@ -136,6 +136,7 @@ pub struct App {
     web_dir: PathBuf,
     proxy: EventLoopProxy<Event>,
     pause_item: CheckMenuItem,
+    /// The calendar's events, read only while the calendar is on.
     events: Vec<Value>,
     ticks: u32,
     wants: Arc<Wants>,
@@ -160,6 +161,7 @@ impl App {
     ) -> App {
         input::enable(cfg.mouse);
         let (lib, skipped) = library::scan();
+        let events = if cfg.calendar { calendar::events() } else { Vec::new() };
         App {
             cfg,
             lib,
@@ -171,7 +173,7 @@ impl App {
             web_dir,
             proxy,
             pause_item,
-            events: calendar::events(),
+            events,
             ticks: 0,
             wants,
             track: Value::Null,
@@ -791,7 +793,7 @@ impl App {
             "clock" => c.clock = on,
             "calendar" => {
                 c.calendar = on;
-                self.events = calendar::events();
+                self.events = if on { calendar::events() } else { Vec::new() };
             }
             "icons" => {
                 c.icons = on;
