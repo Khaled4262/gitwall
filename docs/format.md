@@ -20,6 +20,8 @@ A folder can also include:
 
 `FileName`, `Thumbnail` and `Preview` name files inside the wallpaper's own folder, such as `index.html` or `images/preview.png`, and `FileName` can instead be a website's `https://` address. gitwall leaves out a wallpaper that names anything else, such as `../other/index.html`, a drive, a network share or an `http://` address, and `gitwall-log.txt` says why.
 
+A page is served from an `https://` address of its own and can load the files in its own folder, but not other wallpapers' files or the rest of the PC's. A page that sits in `wallpapers/` on its own gets only itself.
+
 When a setting changes, gitwall calls `window.livelyPropertyListener(name, value)` in the page. It also calls it once on load for every setting. Mouse moves and left clicks on the desktop reach the page as normal pointer events. Websites get neither the mouse nor the live data below.
 
 ## Live data

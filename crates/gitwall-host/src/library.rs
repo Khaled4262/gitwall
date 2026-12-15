@@ -119,6 +119,25 @@ fn local(rel: &str) -> String {
     format!("https://gw.example/{}", escape(&rel.replace('\\', "/"), b"/-_.~"))
 }
 
+/// The address of a page in the library, on its wallpaper's own host (see `site`).
+fn page(rel: &str) -> String {
+    let rel = rel.replace('\\', "/");
+    let (id, file) = rel.split_once('/').unwrap_or((&rel, &rel));
+    format!("https://{}/{}", site(id), escape(file, b"/-_.~"))
+}
+
+/// The host a web wallpaper is served from. Each has its own, so no page can reach another
+/// wallpaper's files, cache or storage. It starts with the wallpaper's name, for people reading
+/// addresses.
+pub fn site(id: &str) -> String {
+    let words: Vec<String> =
+        id.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_ascii_lowercase).collect();
+    let name = words.join("-");
+    let name = name.get(..40).unwrap_or(&name).trim_end_matches('-');
+    let hash = consent::sha256(id.as_bytes());
+    format!("{}-{}.example", if name.is_empty() { "w" } else { name }, hash.get(..16).unwrap_or_default())
+}
+
 /// `rel` inside `folder`, if it is a relative path of plain names: no drive, root, `..`, stream
 /// or device such as `CON`. Wallpapers name their own files this way; anything else could reach
 /// other files on the PC, or a network share that is sent the user's Windows sign-in.
@@ -153,7 +172,7 @@ fn kind_url(rel: &str) -> Result<Option<(Kind, String)>, String> {
     let player =
         |kind| Some((kind, format!("https://player.example/player.html?src={}", escape(&local(rel), b"-_.~"))));
     Ok(match ext(rel).as_str() {
-        "html" | "htm" => Some((Kind::Web, local(rel))),
+        "html" | "htm" => Some((Kind::Web, page(rel))),
         "wgsl" => Some((Kind::Shader, walls_dir().join(rel).to_string_lossy().into_owned())),
         "json" if rel.ends_with("/scene.json") => {
             Some((Kind::Scene, walls_dir().join(rel).to_string_lossy().into_owned()))
@@ -417,6 +436,26 @@ mod tests {
     fn local_urls_are_percent_encoded() {
         assert_eq!(local("koi-pond/index.html"), "https://gw.example/koi-pond/index.html");
         assert_eq!(local(r"my walls\café.mp4"), "https://gw.example/my%20walls/caf%C3%A9.mp4");
+    }
+
+    #[test]
+    fn each_web_wallpaper_has_a_host_of_its_own() {
+        let pond = site("koi-pond");
+        assert!(pond.starts_with("koi-pond-") && pond.ends_with(".example"), "{pond}");
+        assert_eq!(site("koi-pond"), pond);
+        for other in ["Koi Pond", "koi_pond", "koi-pond2", "日本", "a.b"] {
+            let host = site(other);
+            assert_ne!(host, pond);
+            let label = host.strip_suffix(".example").unwrap();
+            assert!(
+                label.len() <= 63 && label.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            );
+            assert!(!label.starts_with('-'), "{host}");
+        }
+        assert_eq!(kind_url("koi-pond/index.html").unwrap().unwrap().1, format!("https://{pond}/index.html"));
+        let (_, url) = kind_url(r"my walls\sub dir\page.htm").unwrap().unwrap();
+        assert_eq!(url, format!("https://{}/sub%20dir/page.htm", site("my walls")));
+        assert_eq!(kind_url("page.html").unwrap().unwrap().1, format!("https://{}/page.html", site("page.html")));
     }
 
     #[test]

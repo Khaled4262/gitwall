@@ -389,15 +389,30 @@ impl App {
             .with_background_color((0, 0, 0, 255))
             .build(host)
             .ok()?;
-        if w.kind != library::Kind::Url {
-            map_hosts(
+        match w.kind {
+            Kind::Web => map_hosts(&view, &[(&library::site(&w.id), &self.site_folder(w))]),
+            Kind::Video | Kind::Image => map_hosts(
                 &view,
                 &[("gw.example", &library::walls_dir()), ("player.example", &self.web_dir.join("player"))],
-            );
+            ),
+            _ => {}
         }
         watch_failures(&view, host.0.0 as isize, self.proxy.clone());
         let _ = view.load_url(&w.url);
         Some(view)
+    }
+
+    /// The folder a web wallpaper's host serves: its own, or for a page that sits in the library on
+    /// its own, a copy of that page alone.
+    fn site_folder(&self, w: &Wallpaper) -> PathBuf {
+        let path = library::walls_dir().join(&w.id);
+        if path.is_dir() {
+            return path;
+        }
+        let folder = self.web_dir.join("pages").join(library::site(&w.id));
+        let _ = std::fs::create_dir_all(&folder);
+        let _ = std::fs::copy(&path, folder.join(&w.id));
+        folder
     }
 
     /// Send the mouse to the pages on show, websites aside: what a person does on their desktop is

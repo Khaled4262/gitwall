@@ -85,6 +85,13 @@ pub fn fingerprint_of(mut files: Vec<(String, &[u8])>) -> String {
     digest(files.into_iter().map(|(name, bytes)| (name, bytes.len() as u64, bytes)))
 }
 
+/// SHA-256 of `data`, in hex. Empty if Windows can't hash.
+pub fn sha256(data: &[u8]) -> String {
+    let Some(mut hash) = Sha256::new() else { return String::new() };
+    hash.update(data);
+    hex(hash.finish())
+}
+
 fn digest<R: Read>(files: impl Iterator<Item = (String, u64, R)>) -> String {
     let Some(mut hash) = Sha256::new() else { return String::new() };
     let mut buffer = vec![0u8; 1 << 16];
@@ -98,7 +105,11 @@ fn digest<R: Read>(files: impl Iterator<Item = (String, u64, R)>) -> String {
             hash.update(&buffer[..n]);
         }
     }
-    hash.finish().iter().map(|b| format!("{b:02x}")).collect()
+    hex(hash.finish())
+}
+
+fn hex(bytes: [u8; 32]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The files under `path`, or `path` itself, each named relative to it with `/`. Links to folders
