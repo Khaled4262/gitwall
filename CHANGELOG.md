@@ -35,3 +35,4 @@ The first release.
 - Pages can't download files, use the camera, microphone, location or other devices, open other apps through links, fill in forms with what was typed before, or go anywhere but their own address (websites anywhere on https). Wallpapers run InPrivate, without a right-click menu.
 - Web wallpapers run offline: they can't reach the internet, servers on the PC or the local network, or anyone over WebRTC until the user turns on **The internet** for them under **Wallpaper permissions**, which turns off again when their files change. The panel and the media player run offline too.
 - A `scene.json` with huge numbers, such as a particle that lives for ever or an emitter with no limit, no longer makes gitwall hang or run out of memory: a scene keeps at most 20,000 particles and starts within a moment.
+- A scene picture larger than 8192 pixels on a side gets a message instead of taking all the memory.

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{GENERIC_READ, POINT};
+use windows::Win32::Foundation::{E_INVALIDARG, GENERIC_READ, POINT};
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
@@ -282,6 +282,10 @@ fn mouse(rect: Rect) -> [f32; 2] {
     [(p.x - rect.x) as f32, (p.y - rect.y) as f32]
 }
 
+/// The widest and highest picture a scene can use: graphics cards hold no larger, and its pixels
+/// already take 256 MB.
+const PICTURE_SIDE: u32 = 8192;
+
 /// Read a picture file (PNG, JPEG and the other formats Windows knows) as RGBA pixels.
 fn decode(path: &Path) -> windows::core::Result<(u32, u32, Vec<u8>)> {
     unsafe {
@@ -303,8 +307,43 @@ fn decode(path: &Path) -> windows::core::Result<(u32, u32, Vec<u8>)> {
         )?;
         let (mut w, mut h) = (0, 0);
         converter.GetSize(&mut w, &mut h)?;
-        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        if w > PICTURE_SIDE || h > PICTURE_SIDE {
+            let why =
+                format!("it is {w} by {h} pixels, and a scene's pictures can be at most {PICTURE_SIDE} on a side");
+            return Err(windows::core::Error::new(E_INVALIDARG, why));
+        }
+        let mut pixels = vec![0u8; w as usize * h as usize * 4];
         converter.CopyPixels(std::ptr::null(), w * 4, &mut pixels)?;
         Ok((w, h, pixels))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 24-bit BMP file of `w` by `h` black pixels.
+    fn bmp(w: u32, h: u32) -> Vec<u8> {
+        let size = 54 + (w * 3).div_ceil(4) * 4 * h;
+        let mut file = b"BM".to_vec();
+        for field in [size, 0, 54, 40, w, h] {
+            file.extend(field.to_le_bytes());
+        }
+        file.extend([1, 0, 24, 0]);
+        file.resize(size as usize, 0);
+        file
+    }
+
+    #[test]
+    fn scene_pictures_larger_than_a_graphics_card_holds_are_refused() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let dir = std::env::temp_dir().join("gitwall-test-decode");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (fits, wide) = (dir.join("fits.bmp"), dir.join("wide.bmp"));
+        std::fs::write(&fits, bmp(PICTURE_SIDE, 2)).unwrap();
+        std::fs::write(&wide, bmp(PICTURE_SIDE + 1, 2)).unwrap();
+        let (w, h, pixels) = decode(&fits).unwrap();
+        assert_eq!((w, h, pixels.len()), (PICTURE_SIDE, 2, PICTURE_SIDE as usize * 2 * 4));
+        assert!(decode(&wide).unwrap_err().message().contains("8193 by 2"));
     }
 }

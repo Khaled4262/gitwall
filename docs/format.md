@@ -70,7 +70,7 @@ A scene stacks pictures in layers, moves them with keyframes, shifts them as the
 ```
 
 - Positions and sizes are pixels on the scene's canvas (`size`), which is scaled to cover each monitor. `x` and `y` are a layer's centre.
-- A layer shows an `image` (a name from `images`, or the built-in `glow` and `circle`), a `gradient` of colours from top to bottom, or an `emitter` of particles. Without `width` and `height`, a picture keeps its own size.
+- A layer shows an `image` (a name from `images`, or the built-in `glow` and `circle`), a `gradient` of colours from top to bottom, or an `emitter` of particles. Without `width` and `height`, a picture keeps its own size. Pictures can be up to 8192 pixels wide and high.
 - Layers can also have `rotation` and `spin` (degrees, and degrees per second), `opacity`, `color` (which tints the picture), `blend` (`normal` or `add`) and `parallax` (how far the layer moves against the mouse, such as 0.03).
 - `animate` gives keyframes for `x`, `y`, `scale`, `rotation` and `opacity` as `[seconds, value]` pairs. They ease between keys and repeat after the last one.
 - An emitter needs `image`, `rate` (per second), `life` and `size` (each a `[min, max]` range) and `area` (`[x, y, width, height]`). It can also have `max`, `direction` (degrees, 0 is right and 90 is down), `speed`, `spin`, `gravity`, `wander` (random drifting), `pulse` (twinkles per second), `fade` (seconds), `avoid` (pixels around the mouse that particles keep clear of) and `color`. `max` is how many particles it keeps at once, 100 by default; a scene keeps at most 20,000 in all, so an emitter that would go past that gets what is left.
