@@ -51,3 +51,4 @@ The first release.
 - `gitwall-log.txt` writes paths from the gitwall folder (`.\`) or the user's folder (`%USERPROFILE%`), so a log attached to an issue doesn't show the Windows user name.
 - gitwall makes its Start menu shortcut only when it's missing or opens another copy, instead of rewriting it at every start over any change made to it.
 - Every built-in web wallpaper has a Content Security Policy, as Koi Pond had: it runs only its own script files and loads nothing from anywhere, apart from the cover Vinyl gets with the song.
+- Inside the Machine shows the names Windows gives the PC's parts as text, so a name with markup in it can't change the page.

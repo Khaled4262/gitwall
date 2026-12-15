@@ -11,11 +11,12 @@
   #tip { position: fixed; padding: 10px 14px; border-radius: 10px; background: rgba(8, 16, 22, .9); border: 1px solid rgba(78, 242, 255, .5);
          color: #dff9ff; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; pointer-events: none; opacity: 0; transition: opacity .2s; }
   #tip b { display: block; color: #4ef2ff; font-size: 14px; }
+  #tip span { white-space: pre-line; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="tip"></div>
+<div id="tip"><b></b><span></span></div>
 <script src="machine.js"></script>
 </body>
 </html>

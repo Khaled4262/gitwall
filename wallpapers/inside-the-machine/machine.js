@@ -7,6 +7,9 @@ const RGB_HUES = [null, 186, 275, 0, 135]; // rainbow, cyan, purple, red, green
 
 const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
 const tip = document.getElementById('tip');
+// The part's name over its details, one per line. Names of the PC's parts come from Windows and
+// drivers, so they are shown as text, never read as markup.
+const [tipName, tipInfo] = tip.children;
 const TAU = Math.PI * 2;
 // The board is laid out on a 1920×1080 grid and scaled to cover the screen.
 const BW = 1920, BH = 1080;
@@ -319,10 +322,10 @@ function info(p) {
   if (!live) return p.info;
   const threads = navigator.hardwareConcurrency;
   switch (p.id) {
-    case 'cpu': return `${live.NameCpu}<br>${threads} threads · ${pct(live.CurrentCpu)} busy`;
+    case 'cpu': return `${live.NameCpu}\n${threads} threads · ${pct(live.CurrentCpu)} busy`;
     case 'ram': return `${gb(live.TotalRam - live.CurrentRamAvail)} of ${gb(live.TotalRam)} GB in use`;
-    case 'gpu': return `${live.NameGpu}<br>${pct(live.CurrentGpu3D)} busy`;
-    case 'io': return `${live.NameNetCard || 'Network'}<br>↓ ${rate(live.CurrentNetDown)} · ↑ ${rate(live.CurrentNetUp)}`;
+    case 'gpu': return `${live.NameGpu}\n${pct(live.CurrentGpu3D)} busy`;
+    case 'io': return `${live.NameNetCard || 'Network'}\n↓ ${rate(live.CurrentNetDown)} · ↑ ${rate(live.CurrentNetUp)}`;
     default: return p.info;
   }
 }
@@ -470,7 +473,8 @@ function partAt(e) {
 window.addEventListener('pointermove', e => {
   hover = partAt(e);
   if (hover && S.labels) {
-    tip.innerHTML = `<b>${hover.name}</b>${info(hover)}`;
+    tipName.textContent = hover.name;
+    tipInfo.textContent = info(hover);
     tip.style.left = Math.min(e.clientX + 18, W - 300) + 'px'; tip.style.top = Math.min(e.clientY + 18, H - 80) + 'px';
     tip.style.opacity = 1;
   } else tip.style.opacity = 0;
