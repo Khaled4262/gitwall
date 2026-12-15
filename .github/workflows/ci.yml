@@ -3,7 +3,7 @@
 # as a draft GitHub release to review, with that version's section of CHANGELOG.md as its notes.
 # The app check (scripts/check.ps1) and --bench need a real desktop, so they stay steps before
 # releases (see TESTING.md). Actions are pinned to a commit, which, unlike a tag, can't be moved
-# to other code.
+# to other code; Dependabot proposes newer ones (see dependabot.yml).
 name: CI
 
 on:

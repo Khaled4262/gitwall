@@ -1,0 +1,15 @@
+# Dependabot proposes updates as pull requests, which go through the same checks as any change.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    # Minor and patch updates in one pull request a week rather than one per crate.
+    groups:
+      crates:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
