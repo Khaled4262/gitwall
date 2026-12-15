@@ -1,6 +1,6 @@
-# Checks every push and pull request: formatting, lints, the build and the unit tests. A tag such
-# as v0.2.0 also builds the release zip and publishes it as a draft GitHub release to review, with
-# that version's section of CHANGELOG.md as its notes.
+# Checks every push and pull request: formatting, lints, the build, the unit tests and the
+# dependencies (see deny.toml). A tag such as v0.2.0 also builds the release zip and publishes it
+# as a draft GitHub release to review, with that version's section of CHANGELOG.md as its notes.
 # The app check (scripts/check.ps1) and --bench need a real desktop, so they stay steps before
 # releases (see TESTING.md). Actions are pinned to a commit, which, unlike a tag, can't be moved
 # to other code.
@@ -31,9 +31,21 @@ jobs:
       # The runner has no graphics card: the shader test uses Windows' software renderer (WARP).
       - run: cargo test --locked --release
 
+  # Dependencies against deny.toml: security advisories, licences, versions and sources.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # A fixed version, built from crates.io into a folder outside the project.
+      - run: cargo install cargo-deny --locked --version 0.22.3 --root "$RUNNER_TEMP/cargo-deny"
+      - run: '"$RUNNER_TEMP/cargo-deny/bin/cargo-deny" --locked check'
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: check
+    needs: [check, deny]
     runs-on: windows-latest
     # Creating the draft release needs to write to the repository.
     permissions:

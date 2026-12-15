@@ -12,7 +12,7 @@ cargo clippy --release --all-targets -- -D warnings
 cargo test --release
 ```
 
-GitHub runs the same three checks on every push and pull request, with `--locked`: it builds with the versions in `Cargo.lock`, so commit `Cargo.lock` with any change to a dependency. Changes to the app also need the app check, which runs gitwall on your desktop for about two minutes (see [TESTING.md](TESTING.md)):
+GitHub runs the same three checks on every push and pull request, with `--locked`: it builds with the versions in `Cargo.lock`, so commit `Cargo.lock` with any change to a dependency. It also checks the dependencies with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) against `deny.toml`: no known security advisories, only the licences listed there, and crates from crates.io only. To run that check yourself, `cargo install cargo-deny --locked`, then `cargo deny --locked check`. Changes to the app also need the app check, which runs gitwall on your desktop for about two minutes (see [TESTING.md](TESTING.md)):
 
 ```
 cargo build --release
