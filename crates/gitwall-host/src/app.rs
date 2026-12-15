@@ -127,6 +127,8 @@ impl Screen {
 pub struct App {
     cfg: Config,
     lib: Vec<Wallpaper>,
+    /// Wallpapers in the library that can't be shown, by id, with the reason.
+    skipped: Vec<(String, String)>,
     desktop: Option<Desktop>,
     screens: Vec<Screen>,
     panel: Option<(Window, WebView)>,
@@ -157,9 +159,11 @@ impl App {
         wants: Arc<Wants>,
     ) -> App {
         input::enable(cfg.mouse);
+        let (lib, skipped) = library::scan();
         App {
             cfg,
-            lib: library::scan(),
+            lib,
+            skipped,
             desktop: None,
             screens: Vec::new(),
             panel: None,
@@ -255,6 +259,9 @@ impl App {
                 got.y,
                 s.host.dpi()
             );
+        }
+        for (id, why) in &self.skipped {
+            log += &format!("\nproblem: {id} is left out: {why}");
         }
         for p in problems {
             log += &format!("\nproblem: {p}");
@@ -665,7 +672,7 @@ impl App {
         let m: Value = serde_json::from_str(msg).unwrap_or_default();
         let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
         match m["cmd"].as_str().unwrap_or_default() {
-            "ready" => self.lib = library::scan(),
+            "ready" => self.rescan(),
             "set" => self.set_wallpaper(&text("display"), &text("id")),
             "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], m["once"].as_bool().unwrap_or(false)),
             "reset" => {
@@ -682,7 +689,7 @@ impl App {
                 if !library::add_url(&text("url")) {
                     self.tell("gitwall adds only secure websites, whose address starts with https://.");
                 }
-                self.lib = library::scan();
+                self.rescan();
             }
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
@@ -737,20 +744,31 @@ impl App {
 
     /// Add files to the library, picked in the panel or dropped on it, and show them in the panel.
     pub fn import(&mut self, files: &[PathBuf]) {
-        let mut problems = Vec::new();
+        let (mut problems, mut added) = (Vec::new(), Vec::new());
         for file in files {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             if !file.is_file() || !library::importable().contains(&library::ext(&name).as_str()) {
                 problems.push(format!("{name} isn't a kind of file gitwall can show."));
-            } else if let Err(e) = library::import(file) {
-                problems.push(format!("Couldn't add {name}: {e}"));
+            } else {
+                match library::import(file) {
+                    Ok(id) => added.push(id),
+                    Err(e) => problems.push(format!("Couldn't add {name}: {e}")),
+                }
             }
+        }
+        self.rescan();
+        for (id, why) in self.skipped.iter().filter(|(id, _)| added.contains(id)) {
+            problems.push(format!("Couldn't add {id}: {why}"));
         }
         if !problems.is_empty() {
             self.tell(&problems.join("\n\n"));
         }
-        self.lib = library::scan();
         self.push_state();
+    }
+
+    /// Read the library again, for wallpapers added or changed since.
+    fn rescan(&mut self) {
+        (self.lib, self.skipped) = library::scan();
     }
 
     pub fn set_option(&mut self, key: &str, value: &Value) {
@@ -794,7 +812,7 @@ impl App {
     }
 
     pub fn reload(&mut self) {
-        self.lib = library::scan();
+        self.rescan();
         self.build_screens();
         self.push_state();
     }

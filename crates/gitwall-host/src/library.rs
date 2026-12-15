@@ -102,6 +102,29 @@ fn local(rel: &str) -> String {
     format!("https://gw.example/{}", escape(&rel.replace('\\', "/"), b"/-_.~"))
 }
 
+/// `rel` inside `folder`, if it is a relative path of plain names: no drive, root, `..`, stream
+/// or device such as `CON`. Wallpapers name their own files this way; anything else could reach
+/// other files on the PC, or a network share that is sent the user's Windows sign-in.
+pub fn inside(folder: &Path, rel: &str) -> Option<PathBuf> {
+    let mut path = folder.to_path_buf();
+    for name in rel.split(['/', '\\']) {
+        let odd = |c: char| c.is_control() || r#"<>:"|?*"#.contains(c);
+        if name.is_empty() || name.ends_with(['.', ' ']) || name.contains(odd) || device(name) {
+            return None;
+        }
+        path.push(name);
+    }
+    Some(path)
+}
+
+/// Whether Windows takes the file name `name` for a device, as it does `nul` or `COM1.txt`.
+fn device(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let port = matches!(base.get(..3), Some("COM" | "LPT"))
+        && matches!(base.get(3..), Some("0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
+    port || matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+}
+
 /// A file name's extension in lower case, or "" if it has none.
 pub fn ext(p: &str) -> String {
     Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
@@ -205,25 +228,31 @@ pub fn install_bundled() {
     }
 }
 
-/// A wallpaper folder: `index.html`, `scene.json` or `shader.wgsl`, or whatever `LivelyInfo.json` names.
-fn from_folder(name: &str, path: &Path) -> Option<Wallpaper> {
+/// A wallpaper folder: `index.html`, `scene.json` or `shader.wgsl`, or whatever `LivelyInfo.json`
+/// names. None if the folder holds no wallpaper, and an error if `LivelyInfo.json` names a file
+/// outside the folder.
+fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
     let info = read_json(&path.join("LivelyInfo.json")).unwrap_or(json!({}));
     let file = info["FileName"]
         .as_str()
         .or_else(|| ["scene.json", "shader.wgsl"].into_iter().find(|f| path.join(f).is_file()))
         .unwrap_or("index.html");
-    let rel = if file.contains("://") { file.to_string() } else { format!("{name}/{file}") };
-    let (kind, url) = kind_url(&rel)?;
-    if kind != Kind::Url && !walls_dir().join(&rel).is_file() {
-        return None;
+    let pictures: Vec<&str> = [info["Thumbnail"].as_str(), info["Preview"].as_str()].into_iter().flatten().collect();
+    let local_file = (!file.contains("://")).then_some(file);
+    if let Some(bad) = local_file.iter().chain(&pictures).find(|f| inside(path, f).is_none()) {
+        return Err(format!("LivelyInfo.json names {bad}, which isn't a file in the wallpaper's folder"));
     }
-    let thumb = [info["Thumbnail"].as_str(), info["Preview"].as_str()]
+    let rel = if file.contains("://") { file.to_string() } else { format!("{name}/{file}") };
+    let Some((kind, url)) = kind_url(&rel) else { return Ok(None) };
+    if kind != Kind::Url && !walls_dir().join(&rel).is_file() {
+        return Ok(None);
+    }
+    let thumb = pictures
         .into_iter()
-        .flatten()
         .chain(THUMBNAILS.iter().copied())
         .find(|t| path.join(t).is_file())
         .map(|t| local(&format!("{name}/{t}")));
-    Some(Wallpaper {
+    Ok(Some(Wallpaper {
         id: name.to_string(),
         title: info["Title"].as_str().map_or_else(|| title_of(name), String::from),
         kind,
@@ -231,7 +260,7 @@ fn from_folder(name: &str, path: &Path) -> Option<Wallpaper> {
         thumb,
         props: read_json(&path.join("LivelyProperties.json")),
         feeds: Feeds::new(info["Arguments"].as_str().unwrap_or_default(), kind, &walls_dir().join(&rel)),
-    })
+    }))
 }
 
 fn from_file(name: &str) -> Option<Wallpaper> {
@@ -248,31 +277,37 @@ fn from_file(name: &str) -> Option<Wallpaper> {
     })
 }
 
-pub fn scan() -> Vec<Wallpaper> {
+/// The wallpapers in the library, and those it can't show, by id, with the reason.
+pub fn scan() -> (Vec<Wallpaper>, Vec<(String, String)>) {
     let dir = walls_dir();
     let _ = fs::create_dir_all(&dir);
-    let mut out: Vec<Wallpaper> = fs::read_dir(&dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().to_string();
-            if e.path().is_dir() { from_folder(&name, &e.path()) } else { from_file(&name) }
-        })
-        .collect();
-    out.sort_by_key(|w| w.title.to_lowercase());
-    out
+    let (mut walls, mut skipped) = (Vec::new(), Vec::new());
+    for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        match if e.path().is_dir() { from_folder(&name, &e.path()) } else { Ok(from_file(&name)) } {
+            Ok(Some(w)) => walls.push(w),
+            Ok(None) => {}
+            Err(why) => skipped.push((name, why)),
+        }
+    }
+    walls.sort_by_key(|w| w.title.to_lowercase());
+    (walls, skipped)
 }
 
-/// Copy a picked file into the library; zips are unpacked into their own folder.
-pub fn import(src: &Path) -> std::io::Result<()> {
+/// Copy a picked file into the library; zips are unpacked into their own folder. Returns the id
+/// it gets there.
+pub fn import(src: &Path) -> std::io::Result<String> {
     let dir = walls_dir();
     let name = src.file_name().unwrap_or_default();
-    if ext(&name.to_string_lossy()) == "zip" {
-        unpack(src, &dir.join(src.file_stem().unwrap_or_default()))
+    let id = if ext(&name.to_string_lossy()) == "zip" {
+        let id = src.file_stem().unwrap_or_default();
+        unpack(src, &dir.join(id))?;
+        id
     } else {
-        fs::copy(src, dir.join(name)).map(|_| ())
-    }
+        fs::copy(src, dir.join(name))?;
+        name
+    };
+    Ok(id.to_string_lossy().into_owned())
 }
 
 /// Unpack a zip into `target`, replacing an earlier copy. A zip that holds one top folder is
@@ -449,6 +484,74 @@ mod tests {
         assert_eq!(shortcut_name("http://localhost:8080").as_deref(), Some("localhost-8080.url"));
         assert_eq!(shortcut_name("https://"), None);
         assert_eq!(shortcut_name("https:///path"), None);
+    }
+
+    #[test]
+    fn wallpapers_name_only_their_own_files() {
+        let folder = Path::new(r"C:\gitwall\wallpapers\wall");
+        for (good, path) in [
+            ("index.html", r"C:\gitwall\wallpapers\wall\index.html"),
+            ("images/sky.png", r"C:\gitwall\wallpapers\wall\images\sky.png"),
+            (r"images\sky.png", r"C:\gitwall\wallpapers\wall\images\sky.png"),
+            ("..hidden/a b.jpg", r"C:\gitwall\wallpapers\wall\..hidden\a b.jpg"),
+            ("com10.png", r"C:\gitwall\wallpapers\wall\com10.png"),
+            ("console.js", r"C:\gitwall\wallpapers\wall\console.js"),
+        ] {
+            assert_eq!(inside(folder, good), Some(PathBuf::from(path)), "{good}");
+        }
+        for bad in [
+            "",
+            "../other/index.html",
+            r"..\other\index.html",
+            "images/../../index.html",
+            "./index.html",
+            "images//sky.png",
+            "images/",
+            r"C:\Windows\win.ini",
+            "C:/Windows/win.ini",
+            "C:win.ini",
+            r"\Windows\win.ini",
+            "/Windows/win.ini",
+            r"\\server\share\sky.png",
+            "//server/share/sky.png",
+            r"\\?\C:\Windows\win.ini",
+            r"\\.\pipe\gitwall",
+            "//?/C:/Windows/win.ini",
+            "index.html:secret",
+            "file:///C:/Windows/win.ini",
+            "index.html.",
+            "index.html ",
+            "sky?.png",
+            "sky*.png",
+            "a<b.png",
+            "a|b.png",
+            "a\"b.png",
+            "tab\tname.png",
+            "con",
+            "NUL.png",
+            "aux .txt",
+            "images/com1.png",
+            "LPT9",
+            "COM¹.jpg",
+            "conin$",
+        ] {
+            assert_eq!(inside(folder, bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_wallpaper_naming_files_outside_its_folder_is_left_out() {
+        let dir = std::env::temp_dir().join("gitwall-test-outside");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for info in [
+            r#"{"FileName": "../other/index.html"}"#,
+            r#"{"FileName": "index.html", "Thumbnail": "\\\\server\\share\\sky.jpg"}"#,
+            r#"{"Preview": "C:/Users/Public/sky.gif"}"#,
+        ] {
+            fs::write(dir.join("LivelyInfo.json"), info).unwrap();
+            assert!(from_folder("wall", &dir).is_err(), "{info}");
+        }
     }
 
     #[test]

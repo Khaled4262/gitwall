@@ -18,6 +18,8 @@ A folder can also include:
 - `LivelyProperties.json`, which describes settings (`slider`, `checkbox`, `dropdown`, `color`, `textbox`, `button`) that the panel shows
 - `preview.jpg`, used as the thumbnail
 
+`FileName`, `Thumbnail` and `Preview` name files inside the wallpaper's own folder, such as `index.html` or `images/preview.png`. gitwall leaves out a wallpaper that names anything else, such as `../other/index.html`, a drive or a network share, and `gitwall-log.txt` says why.
+
 When a setting changes, gitwall calls `window.livelyPropertyListener(name, value)` in the page. It also calls it once on load for every setting. Mouse moves and left clicks on the desktop reach the page as normal pointer events.
 
 ## Live data

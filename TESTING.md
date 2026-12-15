@@ -1,6 +1,6 @@
 # Testing
 
-`cargo test` checks the plain logic: wallpaper file types and addresses, importing zips, settings, mouse scaling, screen rectangles, live readings, scene files (layers, keyframes, parallax and particles), shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
+`cargo test` checks the plain logic: wallpaper file types and addresses, file names that would leave a wallpaper's folder, importing zips, settings, mouse scaling, screen rectangles, live readings, scene files (layers, keyframes, parallax and particles), shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
 
 Before each release, quit gitwall and any other wallpaper app (such as Lively Wallpaper), minimize or restore any maximized windows (gitwall pauses the wallpaper behind them, which the checks would take for a fault), then run:
 
