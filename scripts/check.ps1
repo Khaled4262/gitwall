@@ -2,9 +2,10 @@
 # starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
 # on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
 # loads a crashed web wallpaper again, draws the calendar over a page without giving it the
-# events, feeds live system and music data, but to an added wallpaper only once allowed, frees the
-# graphics card while hidden, keeps its settings and quits cleanly. While the screen is locked it
-# checks that everything pauses instead of what plays.
+# events, feeds live system and music data, but to an added wallpaper only once allowed, keeps an
+# added wallpaper offline until it may use the internet, frees the graphics card while hidden,
+# keeps its settings and quits cleanly. While the screen is locked it checks that everything
+# pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -275,6 +276,34 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         $after = Invoke-Page check-feeds 'window.calls'
         Write-Host "      readings: $before before allowing, $after after"
         Check 'asks before an added wallpaper gets live data' ($asked -and $before -eq 0 -and $after -gt 0)
+
+        # An added web wallpaper runs offline: it reaches neither the internet nor a server on
+        # this PC, and gets no WebRTC connection, until its switch for the internet is on.
+        $server = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+        $server.Start()
+        $local = "127.0.0.1:$($server.LocalEndpoint.Port)"
+        New-Item "$dir\wallpapers\check-net" -ItemType Directory | Out-Null
+        Set-Content "$dir\wallpapers\check-net\index.html" '<title>check net</title>'
+        $probe = "new Promise(done => {
+            fetch('http://$local/fetch', { mode: 'no-cors' }).catch(() => {});
+            new WebSocket('ws://$local/socket');
+            new Image().src = 'http://$local/image';
+            navigator.sendBeacon('http://$local/beacon', 'check');
+            const rtc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:$local' }] }); let candidates = 0;
+            rtc.onicecandidate = e => { if (e.candidate) candidates++ };
+            rtc.createDataChannel('check');
+            rtc.createOffer().then(o => rtc.setLocalDescription(o));
+            const internet = fetch('https://example.com/', { mode: 'no-cors', signal: AbortSignal.timeout(10000) }).then(() => true, () => false);
+            Promise.all([internet, new Promise(r => setTimeout(r, 4000))]).then(([online]) => done(online + ',' + candidates));
+        })"
+        $offline = (Test-Wallpaper 'check-net' check-net $probe) -split ','
+        $reached = $server.Pending()
+        [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-net', key: 'internet', value: true}); 1")
+        Start-Sleep 4
+        $online = (Invoke-Page check-net $probe) -split ','
+        $server.Stop()
+        Write-Host "      offline: internet $($offline[0]), WebRTC candidates $($offline[1]), reached this PC $reached; allowed: internet $($online[0]), WebRTC candidates $($online[1])"
+        Check 'keeps an added wallpaper offline until it may use the internet' ($offline[0] -eq 'false' -and $offline[1] -eq '0' -and -not $reached -and $online[0] -eq 'true')
 
         # Hidden for long, a shader gives back the graphics card's memory, and starts again once
         # it can be seen. The window covers the main display, so the shader goes there and the
