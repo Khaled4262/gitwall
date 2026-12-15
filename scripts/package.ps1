@@ -21,5 +21,8 @@ New-Item $out -ItemType Directory | Out-Null
 Copy-Item target\package\release\gitwall.exe $out
 Set-Content "$out\calendar.json" "{`r`n  `"events`": []`r`n}"
 Copy-Item scripts\release-readme.txt "$out\README.txt"
-Compress-Archive $out "dist\gitwall-$version.zip"
+# Windows' own tar writes zip paths with forward slashes, as the zip format has them; Windows
+# PowerShell's Compress-Archive writes backslashes, which other unzip tools take as part of a name.
+& "$env:SystemRoot\System32\tar.exe" -a -cf "dist\gitwall-$version.zip" -C dist gitwall
+if ($LASTEXITCODE) { throw 'Zipping failed' }
 "dist\gitwall-$version.zip"
