@@ -28,10 +28,12 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEv
 const TICK: Duration = Duration::from_millis(1500);
 
 fn main() {
-    if !system::claim_single_instance() {
-        return;
-    }
-    if let Some(problem) = system::missing_requirement() {
+    let problem = match system::claim_single_instance() {
+        Ok(true) => system::missing_requirement(),
+        Ok(false) => return,
+        Err(why) => Some(why.into()),
+    };
+    if let Some(problem) = problem {
         rfd::MessageDialog::new()
             .set_title("gitwall")
             .set_description(problem)

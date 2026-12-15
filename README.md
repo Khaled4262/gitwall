@@ -36,7 +36,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 
 Open gitwall from the Start menu, the desktop shortcut or the tray icon to get back to the panel. Choose a display at the top (if you have more than one), then click a wallpaper to switch to it. To add your own, drop the files on the panel or click **Add files**. Closing the panel leaves the wallpaper running. To stop gitwall, right-click the tray icon and choose **Quit**.
 
-To update, run the new `gitwall.exe`. It replaces the running copy by itself.
+To update, run the new `gitwall.exe`. It replaces the running copy by itself, or says so if that copy doesn't close.
 
 If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It lists each monitor and where gitwall placed its window, and any wallpaper it left out and why: one that crashed or froze gitwall while loading isn't loaded at the next start, and one whose page stopped working three times in a minute isn't loaded again, until you choose it in the panel.
 
