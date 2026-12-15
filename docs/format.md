@@ -10,7 +10,7 @@ A wallpaper is a file or a folder inside `wallpapers/`:
 | Scene | a folder with `scene.json` and its pictures |
 | Web page | a folder with `index.html` |
 | Video or picture | the file itself. gitwall shows JPEG, PNG and BMP pictures itself; GIF, WebP and AVIF go through a page so that they can move |
-| Website | a Windows `.url` shortcut (or use **+ Website** in the panel) |
+| Website | a Windows `.url` shortcut to an `https://` address (or use **+ Website** in the panel) |
 
 A folder can also include:
 
@@ -18,7 +18,7 @@ A folder can also include:
 - `LivelyProperties.json`, which describes settings (`slider`, `checkbox`, `dropdown`, `color`, `textbox`, `button`) that the panel shows
 - `preview.jpg`, used as the thumbnail
 
-`FileName`, `Thumbnail` and `Preview` name files inside the wallpaper's own folder, such as `index.html` or `images/preview.png`. gitwall leaves out a wallpaper that names anything else, such as `../other/index.html`, a drive or a network share, and `gitwall-log.txt` says why.
+`FileName`, `Thumbnail` and `Preview` name files inside the wallpaper's own folder, such as `index.html` or `images/preview.png`, and `FileName` can instead be a website's `https://` address. gitwall leaves out a wallpaper that names anything else, such as `../other/index.html`, a drive, a network share or an `http://` address, and `gitwall-log.txt` says why.
 
 When a setting changes, gitwall calls `window.livelyPropertyListener(name, value)` in the page. It also calls it once on load for every setting. Mouse moves and left clicks on the desktop reach the page as normal pointer events.
 

@@ -23,7 +23,7 @@ The first release.
 ### Security
 
 - The control panel takes orders only from its own page, and can't be sent to another one.
-- **+ Website** adds only https addresses.
+- Websites are https only. **+ Website** adds nothing else, and gitwall leaves out a `.url` shortcut or `LivelyInfo.json` that points anywhere else, saying why.
 - The control panel and the media player run only their own scripts, and show pictures and videos only from the wallpapers folder.
 - Only the panel window can load the control panel's page. The media player that shows videos and pictures has a host of its own.
 - A wallpaper's `LivelyInfo.json` can name only files inside the wallpaper's own folder. gitwall leaves out one that names another file on the PC or a network share, and says why in `gitwall-log.txt` or when it is added.

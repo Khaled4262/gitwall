@@ -130,29 +130,33 @@ pub fn ext(p: &str) -> String {
     Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-/// How to show a file, given its path inside `wallpapers` (or a web address).
-fn kind_url(rel: &str) -> Option<(Kind, String)> {
-    if rel.starts_with("http://") || rel.starts_with("https://") {
-        return Some((Kind::Url, rel.to_string()));
-    }
+/// How to show a file, given its path inside `wallpapers`: None if gitwall can't show that kind
+/// of file, and an error for a shortcut to anything but an https website.
+fn kind_url(rel: &str) -> Result<Option<(Kind, String)>, String> {
     let player =
         |kind| Some((kind, format!("https://player.example/player.html?src={}", escape(&local(rel), b"-_.~"))));
-    match ext(rel).as_str() {
+    Ok(match ext(rel).as_str() {
         "html" | "htm" => Some((Kind::Web, local(rel))),
         "wgsl" => Some((Kind::Shader, walls_dir().join(rel).to_string_lossy().into_owned())),
         "json" if rel.ends_with("/scene.json") => {
             Some((Kind::Scene, walls_dir().join(rel).to_string_lossy().into_owned()))
         }
         "url" => {
-            let text = fs::read_to_string(walls_dir().join(rel)).ok()?;
-            let url = text.lines().find_map(|l| l.trim().strip_prefix("URL="))?;
-            Some((Kind::Url, url.to_string()))
+            let text = fs::read_to_string(walls_dir().join(rel)).map_err(|e| e.to_string())?;
+            Some((Kind::Url, website(text.lines().find_map(|l| l.trim().strip_prefix("URL=")).unwrap_or_default())?))
         }
         e if VIDEO.contains(&e) => player(Kind::Video),
         "jpg" | "jpeg" | "png" | "bmp" => Some((Kind::Picture, walls_dir().join(rel).to_string_lossy().into_owned())),
         e if IMAGE.contains(&e) => player(Kind::Image),
         _ => None,
-    }
+    })
+}
+
+/// `url` if it is an https website, or why gitwall won't open it.
+fn website(url: &str) -> Result<String, String> {
+    https_link(url)
+        .map(String::from)
+        .ok_or_else(|| format!("{url} isn't a secure website, whose address starts with https://"))
 }
 
 fn read_json(path: &Path) -> Option<Value> {
@@ -242,11 +246,14 @@ fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
     if let Some(bad) = local_file.iter().chain(&pictures).find(|f| inside(path, f).is_none()) {
         return Err(format!("LivelyInfo.json names {bad}, which isn't a file in the wallpaper's folder"));
     }
-    let rel = if file.contains("://") { file.to_string() } else { format!("{name}/{file}") };
-    let Some((kind, url)) = kind_url(&rel) else { return Ok(None) };
-    if kind != Kind::Url && !walls_dir().join(&rel).is_file() {
-        return Ok(None);
-    }
+    let rel = format!("{name}/{file}");
+    let (kind, url) = match local_file {
+        None => (Kind::Url, website(file)?),
+        Some(_) => match kind_url(&rel)? {
+            Some(found) if walls_dir().join(&rel).is_file() => found,
+            _ => return Ok(None),
+        },
+    };
     let thumb = pictures
         .into_iter()
         .chain(THUMBNAILS.iter().copied())
@@ -263,10 +270,10 @@ fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
     }))
 }
 
-fn from_file(name: &str) -> Option<Wallpaper> {
-    let (kind, url) = kind_url(name)?;
+fn from_file(name: &str) -> Result<Option<Wallpaper>, String> {
+    let Some((kind, url)) = kind_url(name)? else { return Ok(None) };
     let thumb = matches!(kind, Kind::Image | Kind::Picture | Kind::Video).then(|| local(name));
-    Some(Wallpaper {
+    Ok(Some(Wallpaper {
         id: name.to_string(),
         title: title_of(name),
         kind,
@@ -274,7 +281,7 @@ fn from_file(name: &str) -> Option<Wallpaper> {
         thumb,
         props: None,
         feeds: Feeds::new("", kind, &walls_dir().join(name)),
-    })
+    }))
 }
 
 /// The wallpapers in the library, and those it can't show, by id, with the reason.
@@ -284,7 +291,7 @@ pub fn scan() -> (Vec<Wallpaper>, Vec<(String, String)>) {
     let (mut walls, mut skipped) = (Vec::new(), Vec::new());
     for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        match if e.path().is_dir() { from_folder(&name, &e.path()) } else { Ok(from_file(&name)) } {
+        match if e.path().is_dir() { from_folder(&name, &e.path()) } else { from_file(&name) } {
             Ok(Some(w)) => walls.push(w),
             Ok(None) => {}
             Err(why) => skipped.push((name, why)),
@@ -369,7 +376,7 @@ mod tests {
     use super::*;
 
     fn kind(rel: &str) -> Option<Kind> {
-        kind_url(rel).map(|(kind, _)| kind)
+        kind_url(rel).unwrap().map(|(kind, _)| kind)
     }
 
     #[test]
@@ -381,15 +388,14 @@ mod tests {
     #[test]
     fn files_map_to_the_right_kind() {
         assert!(kind("a/index.HTML") == Some(Kind::Web));
-        assert!(kind("https://example.com") == Some(Kind::Url));
         assert!(kind("photo.jpeg") == Some(Kind::Picture));
         assert!(kind("moving.gif") == Some(Kind::Image));
         assert!(kind("notes.txt").is_none());
-        let (kind, url) = kind_url("clip.webm").unwrap();
+        let (kind, url) = kind_url("clip.webm").unwrap().unwrap();
         assert!(kind == Kind::Video);
         assert_eq!(url, "https://player.example/player.html?src=https%3A%2F%2Fgw.example%2Fclip.webm");
         // The player decodes `src` once, so names with # or % must arrive still encoded.
-        let (_, url) = kind_url("Beach #2 100%.webp").unwrap();
+        let (_, url) = kind_url("Beach #2 100%.webp").unwrap().unwrap();
         assert!(url.ends_with("src=https%3A%2F%2Fgw.example%2FBeach%2520%25232%2520100%2525.webp"));
     }
 
@@ -475,6 +481,20 @@ mod tests {
             "https://example.com/\n",
         ] {
             assert_eq!(https_link(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn wallpapers_open_only_https_websites() {
+        let dir = std::env::temp_dir().join("gitwall-test-websites");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("LivelyInfo.json"), r#"{"FileName": "https://example.com/wall"}"#).unwrap();
+        let w = from_folder("wall", &dir).unwrap().unwrap();
+        assert!(w.kind == Kind::Url && w.url == "https://example.com/wall");
+        for url in ["http://example.com/wall", "file://server/share/index.html", "https://user@example.com"] {
+            fs::write(dir.join("LivelyInfo.json"), format!(r#"{{"FileName": "{url}"}}"#)).unwrap();
+            assert!(from_folder("wall", &dir).is_err(), "{url}");
         }
     }
 
