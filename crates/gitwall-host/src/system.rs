@@ -1,8 +1,9 @@
-//! Process-level Windows helpers: one running copy, shortcuts, start with Windows, battery state,
-//! and whether anyone can see the desktop.
+//! Process-level Windows helpers: one running copy, shortcuts, start with Windows, removing
+//! gitwall from the PC, battery state, and whether anyone can see the desktop.
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
@@ -13,6 +14,9 @@ use windows::core::{GUID, HSTRING, Interface, w};
 
 /// Command-line flag used when Windows starts gitwall at sign-in.
 pub const BACKGROUND_FLAG: &str = "--background";
+/// Command-line flag, followed by a process id, for the copy that deletes gitwall's data once that
+/// process has quit (see `remove_data`).
+pub const REMOVE_FLAG: &str = "--remove-data";
 
 /// What a running copy is asked to do by a newly started one.
 #[derive(Clone, Copy)]
@@ -142,6 +146,37 @@ fn ensure_shortcut(path: &Path, exe: &Path) -> windows::core::Result<()> {
     }
 }
 
+/// Take gitwall's shortcuts and its start with Windows off this PC.
+pub fn remove_shortcuts() {
+    set_autostart(false);
+    for place in [Place::StartMenu, Place::Desktop] {
+        if let Some(path) = shortcut(place) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Once the process `pid` has quit, delete the folders gitwall keeps in `data`, and `data` if that
+/// leaves it empty. Its browser processes quit soon after it but hold their files until then, so
+/// this tries again for a while.
+pub fn remove_data(pid: u32, data: &Path) {
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(process, 30_000);
+            let _ = CloseHandle(process);
+        }
+    }
+    // Only gitwall's own folders: someone may have put the gitwall folder itself in `data`.
+    let folders = ["web", "WebView2", "WebView2-offline", "loading"].map(|f| data.join(f));
+    for _ in 0..40 {
+        if folders.iter().all(|f| std::fs::remove_dir_all(f).is_ok() || !f.exists()) {
+            let _ = std::fs::remove_dir(data);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// Why gitwall can't run on this PC or from this folder, in words for the user; None if it can.
 pub fn missing_requirement() -> Option<String> {
     if wry::webview_version().is_err() {
@@ -235,6 +270,24 @@ mod tests {
         ensure_shortcut(&path, &two).unwrap();
         assert_ne!(modified(), old, "one that opens another program is replaced");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removing_gitwall_deletes_only_its_own_data() {
+        let data = std::env::temp_dir().join("gitwall-test-remove");
+        let _ = std::fs::remove_dir_all(&data);
+        for folder in ["web", "WebView2", "loading"] {
+            std::fs::create_dir_all(data.join(folder).join("inside")).unwrap();
+        }
+        std::fs::write(data.join("gitwall.exe"), b"").unwrap();
+        let mut quit = std::process::Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+        remove_data(quit.id(), &data);
+        quit.wait().unwrap();
+        let left: Vec<_> = std::fs::read_dir(&data).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["gitwall.exe"]);
+        std::fs::remove_file(data.join("gitwall.exe")).unwrap();
+        remove_data(quit.id(), &data);
+        assert!(!data.exists(), "an emptied data folder goes too");
     }
 
     #[test]

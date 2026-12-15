@@ -976,6 +976,17 @@ impl App {
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
             }
+            "remove" => {
+                system::remove_shortcuts();
+                // A copy of its own deletes gitwall's data once gitwall has quit and let go of it.
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe)
+                        .args([system::REMOVE_FLAG, &std::process::id().to_string()])
+                        .spawn();
+                }
+                let _ = self.proxy.send_event(Event::Signal(system::Signal::Quit));
+                return;
+            }
             _ => {}
         }
         self.push_state();

@@ -44,6 +44,10 @@ If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall 
 
 gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 already include.
 
+## Uninstall
+
+In the panel, open **More** and click **Remove gitwall from this PC**. gitwall puts your Windows wallpaper back and quits, and removes its Start menu and desktop shortcuts, its start with Windows, and its data in `%LOCALAPPDATA%\gitwall`: its pages, the browser profiles its wallpapers ran in, and the names of wallpapers it was loading. Then delete the gitwall folder, which holds `gitwall.exe`, your settings and the wallpapers you added. gitwall writes nowhere else.
+
 ## Making wallpapers
 
 A wallpaper is a file or a folder inside `wallpapers/`: a WGSL shader, a `scene.json` with layers and particles, a web page, a video, a picture or a website. Folders can carry Lively's `LivelyInfo.json` and `LivelyProperties.json`, so their settings show in the panel, web pages can follow the CPU, the playing song and the music, and shaders and scenes the music too. [docs/format.md](docs/format.md) describes every format, and [docs/cookbook.md](docs/cookbook.md) has short shader and scene recipes to start from.

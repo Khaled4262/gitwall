@@ -4,8 +4,9 @@
 # loads a crashed web wallpaper again, draws the calendar over a page without giving it the
 # events, feeds live system and music data, but to an added wallpaper only once allowed, keeps an
 # added wallpaper offline until it may use the internet, frees the graphics card while hidden,
-# keeps its settings, leaves out a wallpaper it was still loading when it stopped, and quits
-# cleanly. While the screen is locked it checks that everything pauses instead of what plays.
+# keeps its settings, leaves out a wallpaper it was still loading when it stopped, quits cleanly,
+# and removes itself from the PC when asked. While the screen is locked it checks that everything
+# pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -125,9 +126,12 @@ function Stop-Gitwall($process) {
     $exited
 }
 
-# gitwall points the Start menu shortcut and the sign-in entry at the exe it runs; put them back afterwards.
+# gitwall points its shortcuts and the sign-in entry at the exe it runs, and the last check removes
+# them; put them back afterwards.
 $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\gitwall.lnk"
 $linkBackup = if (Test-Path $link) { [IO.File]::ReadAllBytes($link) }
+$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'gitwall.lnk'
+$desktopBackup = if (Test-Path $desktopLink) { [IO.File]::ReadAllBytes($desktopLink) }
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runBackup = (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall
 
@@ -348,10 +352,22 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     $none = -not (Get-Pages koi-pond)
     $again = (Test-Wallpaper 'koi-pond' koi-pond "document.querySelector('canvas').width") -gt 0
     Check 'leaves out a wallpaper that stopped gitwall while loading, until chosen again' ($left -and $none -and $again)
+
+    # Remove gitwall from the PC as the panel's button does once confirmed, with a desktop shortcut
+    # and the start with Windows to remove too. A second copy deletes the data once gitwall quits.
+    [void](Invoke-Page panel.html "send({cmd: 'desktopShortcut'}); send({cmd: 'opt', key: 'autostart', value: true}); 1")
+    Start-Sleep 1
+    $made = (Test-Path $desktopLink) -and (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall
+    try { [void](Invoke-Page panel.html "send({cmd: 'remove'}); 1") } catch {}
+    $quit = $app.WaitForExit(10000)
+    Get-Process gitwall -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+    $traces = (Test-Path $link) -or (Test-Path $desktopLink) -or (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall -or (Test-Path "$env:LOCALAPPDATA\gitwall")
+    Check 'removes itself from the PC when asked' ($made -and $quit -and -not $traces)
 } finally {
     if (-not $app.HasExited) { [void](Stop-Gitwall $app) }
     if ($linkBackup) { [IO.File]::WriteAllBytes($link, $linkBackup) } else { Remove-Item $link -ErrorAction SilentlyContinue }
-    if ($runBackup) { Set-ItemProperty $run gitwall $runBackup }
+    if ($desktopBackup) { [IO.File]::WriteAllBytes($desktopLink, $desktopBackup) } else { Remove-Item $desktopLink -ErrorAction SilentlyContinue }
+    if ($runBackup) { Set-ItemProperty $run gitwall $runBackup } else { Remove-ItemProperty $run gitwall -ErrorAction SilentlyContinue }
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host $(if ($failed) { "$failed check(s) failed" } elseif ($skipped) { 'All other checks passed. Run it again while signed in for the skipped ones.' } else { 'All checks passed. Now go through the rest of TESTING.md.' })

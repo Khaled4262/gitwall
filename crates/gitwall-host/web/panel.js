@@ -14,6 +14,11 @@ on($('brightness'), 'input', e => send({cmd: 'opt', key: 'brightness', value: +e
 on($('addUrl'), 'click', () => { const u = prompt('Website address'); if (u) send({cmd: 'addUrl', url: u}); });
 on($('folder'), 'click', () => send({cmd: 'folder'}));
 on($('desktopShortcut'), 'click', e => { send({cmd: 'desktopShortcut'}); e.target.textContent = 'Added'; });
+on($('remove'), 'click', () => {
+  if (confirm('Remove gitwall from this PC? It quits, and its shortcuts, its start with Windows and its data in ' +
+      'AppData go. The wallpapers you added and your settings stay in the gitwall folder: delete that folder to ' +
+      'remove them too.')) send({cmd: 'remove'});
+});
 for (const key of ['fps', 'rotate']) {
   on($(key), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'opt', key, value: +b.dataset.v}); });
 }

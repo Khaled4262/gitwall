@@ -19,6 +19,7 @@ The first release.
 - Portable settings, saved next to `gitwall.exe`.
 - `--bench`, which measures the CPU, graphics card and memory each built-in wallpaper uses.
 - [The wallpaper formats](docs/format.md) and [a cookbook](docs/cookbook.md) for making wallpapers.
+- **More > Remove gitwall from this PC** in the panel removes gitwall's shortcuts, its start with Windows and its data in `%LOCALAPPDATA%\gitwall`, and quits; the README's Uninstall section says what else to delete.
 
 ### Security
 

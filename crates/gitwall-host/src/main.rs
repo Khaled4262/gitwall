@@ -29,6 +29,11 @@ const TICK: Duration = Duration::from_millis(1500);
 
 fn main() {
     system::load_dlls_from_windows_only();
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pid) = args.iter().position(|a| a == system::REMOVE_FLAG).and_then(|i| args.get(i + 1)?.parse().ok()) {
+        system::remove_data(pid, &data_dir());
+        return;
+    }
     let problem = match system::claim_single_instance() {
         Ok(true) => system::missing_requirement(),
         Ok(false) => return,
@@ -42,16 +47,13 @@ fn main() {
             .show();
         return;
     }
-    let args: Vec<String> = std::env::args().collect();
     let bench_secs =
         args.iter().position(|a| a == bench::FLAG).map(|i| args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(30));
     let background = bench_secs.is_some() || args.iter().any(|a| a == system::BACKGROUND_FLAG);
 
-    // Our own pages and the WebView2 profiles live in %LOCALAPPDATA%\gitwall. The profiles are
-    // cleared on start so an updated wallpaper is never served from an old cache. The panel and
-    // the media player each get a folder, as each is served on its own host.
-    let data_dir =
-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("gitwall");
+    // The WebView2 profiles are cleared on start so an updated wallpaper is never served from an old
+    // cache. The panel and the media player each get a folder, as each is served on its own host.
+    let data_dir = data_dir();
     let web_dir = data_dir.join("web");
     let _ = std::fs::remove_dir_all(data_dir.join("WebView2"));
     let _ = std::fs::remove_dir_all(data_dir.join("WebView2-offline"));
@@ -166,4 +168,10 @@ fn main() {
             _ => {}
         }
     });
+}
+
+/// Where gitwall keeps its own pages, the WebView2 profiles and the names of the wallpapers it is
+/// loading: %LOCALAPPDATA%\gitwall.
+fn data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("gitwall")
 }
