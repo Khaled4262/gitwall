@@ -49,8 +49,14 @@ fn main() {
     let web_dir = data_dir.join("web");
     let _ = std::fs::remove_dir_all(data_dir.join("WebView2"));
     let _ = std::fs::create_dir_all(&web_dir);
-    let _ = std::fs::write(web_dir.join("panel.html"), include_str!("../web/panel.html"));
-    let _ = std::fs::write(web_dir.join("player.html"), include_str!("../web/player.html"));
+    for (file, text) in [
+        ("panel.html", include_str!("../web/panel.html")),
+        ("panel.js", include_str!("../web/panel.js")),
+        ("player.html", include_str!("../web/player.html")),
+        ("player.js", include_str!("../web/player.js")),
+    ] {
+        let _ = std::fs::write(web_dir.join(file), text);
+    }
     library::install_bundled();
     let _ = system::create_shortcut(system::Place::StartMenu);
     if system::autostart() {

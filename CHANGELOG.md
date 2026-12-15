@@ -24,3 +24,4 @@ The first release.
 
 - The control panel takes orders only from its own page, and can't be sent to another one.
 - **+ Website** adds only https addresses.
+- The control panel and the media player run only their own scripts, and show pictures and videos only from the wallpapers folder.
