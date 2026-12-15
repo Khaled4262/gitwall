@@ -13,7 +13,7 @@ The first release.
 - Web pages, videos, pictures, websites and Lively Wallpaper `.zip` files as wallpapers, with their settings.
 - Music-reactive wallpapers from the sound the PC plays: Lively's `--audio`, `audio(band)` in shaders and `music` in scene layers.
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day.
-- A control panel in the tray for the frame rate, brightness, desktop icons, clock, calendar and mouse interaction.
+- A control panel in the tray for the frame rate, brightness, desktop icons, clock, calendar and mouse interaction. Files dropped on it are added like **Add files**.
 - Pausing behind full-screen and maximized apps, on battery, while the screen is locked and over Remote Desktop. A shader or scene hidden for 30 seconds stops using the graphics card.
 - Web wallpapers that crash or stop responding load again by themselves.
 - Portable settings, saved next to `gitwall.exe`.

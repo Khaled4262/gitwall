@@ -18,7 +18,7 @@ use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::IconExtWindows;
 use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use tray_icon::menu::{CheckMenuItem, MenuId};
-use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
+use wry::{DragDropEvent, MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a shader or scene stays hidden before it frees the graphics card's memory.
@@ -35,6 +35,8 @@ pub enum Event {
     Feed(Feed),
     /// The page on this wallpaper window crashed, hung, or lost its browser.
     ViewFailed(isize),
+    /// Files dropped on the control panel.
+    Dropped(Vec<PathBuf>),
 }
 
 pub type Target = EventLoopWindowTarget<Event>;
@@ -604,13 +606,20 @@ impl App {
             builder = builder.with_position(PhysicalPosition::new(x, y));
         }
         let Ok(window) = builder.build(target) else { return };
-        let proxy = self.proxy.clone();
+        let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
         let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_background_color((22, 24, 29, 255))
             .with_navigation_handler(|url| url == PANEL)
+            // A file dropped on the panel is added to the library, instead of being opened in its place.
+            .with_drag_drop_handler(move |e| {
+                if let DragDropEvent::Drop { paths, .. } = e {
+                    let _ = drops.send_event(Event::Dropped(paths));
+                }
+                true
+            })
             .with_ipc_handler(move |r| {
                 if from_panel(&r.uri().to_string()) {
-                    let _ = proxy.send_event(Event::Ipc(r.into_body()));
+                    let _ = messages.send_event(Event::Ipc(r.into_body()));
                 }
             })
             .build(&window);
@@ -619,6 +628,15 @@ impl App {
             let _ = view.load_url(PANEL);
             self.panel = Some((window, view));
         }
+    }
+
+    /// A message box in front of the panel, if it is open.
+    fn tell(&self, text: &str) {
+        let mut dialog = rfd::MessageDialog::new().set_title("gitwall").set_description(text);
+        if let Some((w, _)) = &self.panel {
+            dialog = dialog.set_parent(w);
+        }
+        dialog.show();
     }
 
     /// Send the current state to the control panel.
@@ -659,7 +677,7 @@ impl App {
                 }
                 self.load_wallpapers();
             }
-            "add" => self.add_files(),
+            "add" => return self.add_files(),
             "addUrl" => {
                 library::add_url(&text("url"));
                 self.lib = library::scan();
@@ -685,11 +703,7 @@ impl App {
         self.cfg.save();
         let problems = self.load_wallpapers();
         if !problems.is_empty() {
-            let mut dialog = rfd::MessageDialog::new().set_title("gitwall").set_description(problems.join("\n\n"));
-            if let Some((w, _)) = &self.panel {
-                dialog = dialog.set_parent(w);
-            }
-            dialog.show();
+            self.tell(&problems.join("\n\n"));
         }
     }
 
@@ -716,15 +730,25 @@ impl App {
         if let Some((w, _)) = &self.panel {
             dialog = dialog.set_parent(w);
         }
-        for file in dialog.pick_files().unwrap_or_default() {
-            if let Err(e) = library::import(&file) {
-                rfd::MessageDialog::new()
-                    .set_title("gitwall")
-                    .set_description(format!("Couldn't add {}: {e}", file.display()))
-                    .show();
+        self.import(&dialog.pick_files().unwrap_or_default());
+    }
+
+    /// Add files to the library, picked in the panel or dropped on it, and show them in the panel.
+    pub fn import(&mut self, files: &[PathBuf]) {
+        let mut problems = Vec::new();
+        for file in files {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            if !file.is_file() || !library::importable().contains(&library::ext(&name).as_str()) {
+                problems.push(format!("{name} isn't a kind of file gitwall can show."));
+            } else if let Err(e) = library::import(file) {
+                problems.push(format!("Couldn't add {name}: {e}"));
             }
         }
+        if !problems.is_empty() {
+            self.tell(&problems.join("\n\n"));
+        }
         self.lib = library::scan();
+        self.push_state();
     }
 
     pub fn set_option(&mut self, key: &str, value: &Value) {

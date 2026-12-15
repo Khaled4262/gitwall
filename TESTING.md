@@ -58,6 +58,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.
 - [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
+- [ ] Drag a picture from File Explorer onto the panel. It shows in the list. A `.txt` file dropped the same way gets a message instead.
 - [ ] **+ Website**: the address box opens and adds the site to the list.
 - [ ] Calendar: put an all-day event for today in `calendar.json`. It shows as "Today" on today's date.
 - [ ] **Start with Windows**: sign out and back in. gitwall starts without opening the panel.

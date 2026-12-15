@@ -102,7 +102,8 @@ fn local(rel: &str) -> String {
     format!("https://gw.example/{}", escape(&rel.replace('\\', "/"), b"/-_.~"))
 }
 
-fn ext(p: &str) -> String {
+/// A file name's extension in lower case, or "" if it has none.
+pub fn ext(p: &str) -> String {
     Path::new(p).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 

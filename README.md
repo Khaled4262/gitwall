@@ -33,7 +33,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 2. Run `gitwall.exe`. If Windows SmartScreen appears, click **More info**, then **Run anyway** (the app is not code-signed).
 3. The control panel opens. gitwall adds itself to the Start menu, and **More > Shortcut on the desktop** adds a desktop icon.
 
-Open gitwall from the Start menu, the desktop shortcut or the tray icon to get back to the panel. Choose a display at the top (if you have more than one), then click a wallpaper to switch to it. Closing the panel leaves the wallpaper running. To stop gitwall, right-click the tray icon and choose **Quit**.
+Open gitwall from the Start menu, the desktop shortcut or the tray icon to get back to the panel. Choose a display at the top (if you have more than one), then click a wallpaper to switch to it. To add your own, drop the files on the panel or click **Add files**. Closing the panel leaves the wallpaper running. To stop gitwall, right-click the tray icon and choose **Quit**.
 
 To update, run the new `gitwall.exe`. It replaces the running copy by itself.
 
