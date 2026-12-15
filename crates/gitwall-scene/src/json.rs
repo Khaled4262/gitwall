@@ -2,6 +2,41 @@
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 
+/// The most particles a scene keeps at once, over all its emitters.
+pub const PARTICLES: usize = 20_000;
+/// Far beyond any real scene in pixels, seconds or degrees, yet small enough that sums and products
+/// of a few never reach infinity.
+const FAR: f32 = 1e6;
+
+impl SceneDef {
+    /// Bring every number into a range a scene can use. JSON can't say NaN, but a number too large
+    /// for an `f32` reads as infinity, and a huge count could take all the memory.
+    pub fn clamp(&mut self) {
+        let far = |v: &mut f32| *v = v.clamp(-FAR, FAR);
+        self.size = self.size.map(|v| v.clamp(1.0, 16384.0));
+        let mut budget = PARTICLES;
+        for layer in &mut self.layers {
+            for v in [&mut layer.x, &mut layer.y, &mut layer.rotation, &mut layer.spin, &mut layer.opacity] {
+                far(v);
+            }
+            far(&mut layer.parallax);
+            layer.width.iter_mut().chain(&mut layer.height).for_each(|v| *v = v.clamp(0.0, FAR));
+            layer.animate.values_mut().flatten().flatten().for_each(far);
+            if let Some(m) = &mut layer.music {
+                [&mut m.scale, &mut m.opacity, &mut m.rate].into_iter().for_each(far);
+            }
+            if let Some(e) = &mut layer.emitter {
+                e.rate = e.rate.clamp(0.0, FAR);
+                e.max = e.max.min(budget);
+                budget -= e.max;
+                let pairs = [&mut e.life, &mut e.direction, &mut e.speed, &mut e.size, &mut e.spin, &mut e.gravity];
+                pairs.into_iter().flatten().chain(&mut e.area).chain(&mut e.pulse).for_each(far);
+                [&mut e.wander, &mut e.fade, &mut e.avoid].into_iter().for_each(far);
+            }
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SceneDef {
