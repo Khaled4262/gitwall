@@ -679,7 +679,9 @@ impl App {
             }
             "add" => return self.add_files(),
             "addUrl" => {
-                library::add_url(&text("url"));
+                if !library::add_url(&text("url")) {
+                    self.tell("gitwall adds only secure websites, whose address starts with https://.");
+                }
                 self.lib = library::scan();
             }
             "folder" => {

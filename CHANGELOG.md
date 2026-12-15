@@ -23,3 +23,4 @@ The first release.
 ### Security
 
 - The control panel takes orders only from its own page, and can't be sent to another one.
+- **+ Website** adds only https addresses.

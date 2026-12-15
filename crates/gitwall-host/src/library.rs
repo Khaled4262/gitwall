@@ -297,14 +297,28 @@ fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
     result
 }
 
-/// Save a web link as a Windows `.url` shortcut in the library. `https://` is added when the
-/// address has none; an address without a host is ignored.
-pub fn add_url(input: &str) {
+/// Save a website as a Windows `.url` shortcut in the library. `https://` is added when the address
+/// has no scheme. Returns false, saving nothing, for anything but an https address with a host.
+pub fn add_url(input: &str) -> bool {
     let input = input.trim();
     let url = if input.contains("://") { input.to_string() } else { format!("https://{input}") };
-    if let Some(name) = shortcut_name(&url) {
-        let _ = fs::write(walls_dir().join(name), format!("[InternetShortcut]\r\nURL={url}\r\n"));
-    }
+    let Some(name) = https_link(&url).and_then(shortcut_name) else { return false };
+    fs::write(walls_dir().join(name), format!("[InternetShortcut]\r\nURL={url}\r\n")).is_ok()
+}
+
+/// `url` if it is an https address with a host (and maybe a port), without a user name, spaces or
+/// control characters. Anything else could reach the PC's own files or network shares, or hide
+/// where it really goes.
+fn https_link(url: &str) -> Option<&str> {
+    let rest = url.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).and(url.get(8..))?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => authority,
+    };
+    let named =
+        host.split('.').all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'));
+    (named && !url.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(url)
 }
 
 /// `example.com.url` for `https://example.com/page`, or None when there is no host.
@@ -397,6 +411,35 @@ mod tests {
         assert!(unpack(&dir.join("bad.zip"), &target).is_err());
         assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "old");
         assert!(!dir.join("wall.unpacking").exists());
+    }
+
+    #[test]
+    fn only_https_links_with_a_host_are_websites() {
+        for good in ["https://example.com", "HTTPS://Example.com:8443/a?b#c", "https://bücher.de/", "https://a-b.co?x"]
+        {
+            assert_eq!(https_link(good), Some(good));
+        }
+        for bad in [
+            "http://example.com",
+            "file://server/share/page.html",
+            "ftp://example.com",
+            "javascript:alert(1)",
+            "https://",
+            "https:///path",
+            "https://user@example.com",
+            "https://example.com@evil.example",
+            r"https://evil.example\@example.com",
+            "https://exa mple.com",
+            "https://example.com/a b",
+            "https://example.com:",
+            "https://example.com:port",
+            "https://example..com",
+            "https://[::1]/",
+            r"\\server\share",
+            "https://example.com/\n",
+        ] {
+            assert_eq!(https_link(bad), None, "{bad}");
+        }
     }
 
     #[test]
