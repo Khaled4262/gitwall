@@ -41,24 +41,21 @@ pub enum Event {
 
 pub type Target = EventLoopWindowTarget<Event>;
 
-/// Wallpapers are reached at https://gw.example/, our own pages at https://app.example/.
-/// Other origins may show these files but not read them, so a page from the web can't copy them.
-fn map_hosts(view: &WebView, web_dir: &Path) {
+/// Serve each folder at `https://<host>/`. Other origins may show these files but not read them,
+/// so a page from the web can't copy them.
+fn map_hosts(view: &WebView, hosts: &[(&str, &Path)]) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use windows::core::{HSTRING, Interface};
     let access = COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS;
-    unsafe {
-        if let Ok(view) = view.webview().cast::<ICoreWebView2_3>() {
-            let _ = view.SetVirtualHostNameToFolderMapping(
-                &HSTRING::from("gw.example"),
-                &HSTRING::from(library::walls_dir().as_os_str()),
-                access,
-            );
-            let _ = view.SetVirtualHostNameToFolderMapping(
-                &HSTRING::from("app.example"),
-                &HSTRING::from(web_dir.as_os_str()),
-                access,
-            );
+    if let Ok(view) = view.webview().cast::<ICoreWebView2_3>() {
+        for (host, folder) in hosts {
+            let _ = unsafe {
+                view.SetVirtualHostNameToFolderMapping(
+                    &HSTRING::from(*host),
+                    &HSTRING::from(folder.as_os_str()),
+                    access,
+                )
+            };
         }
     }
 }
@@ -358,7 +355,10 @@ impl App {
             .build(host)
             .ok()?;
         if w.kind != library::Kind::Url {
-            map_hosts(&view, &self.web_dir);
+            map_hosts(
+                &view,
+                &[("gw.example", &library::walls_dir()), ("player.example", &self.web_dir.join("player"))],
+            );
         }
         watch_failures(&view, host.0.0 as isize, self.proxy.clone());
         let _ = view.load_url(&w.url);
@@ -624,7 +624,7 @@ impl App {
             })
             .build(&window);
         if let Ok(view) = view {
-            map_hosts(&view, &self.web_dir);
+            map_hosts(&view, &[("app.example", &self.web_dir.join("panel")), ("gw.example", &library::walls_dir())]);
             let _ = view.load_url(PANEL);
             self.panel = Some((window, view));
         }

@@ -43,19 +43,22 @@ fn main() {
     let background = bench_secs.is_some() || args.iter().any(|a| a == system::BACKGROUND_FLAG);
 
     // Our own pages and the WebView2 profile live in %LOCALAPPDATA%\gitwall. The profile is
-    // cleared on start so an updated wallpaper is never served from an old cache.
+    // cleared on start so an updated wallpaper is never served from an old cache. The panel and
+    // the media player each get a folder, as each is served on its own host.
     let data_dir =
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("gitwall");
     let web_dir = data_dir.join("web");
     let _ = std::fs::remove_dir_all(data_dir.join("WebView2"));
-    let _ = std::fs::create_dir_all(&web_dir);
+    let _ = std::fs::remove_dir_all(&web_dir);
     for (file, text) in [
-        ("panel.html", include_str!("../web/panel.html")),
-        ("panel.js", include_str!("../web/panel.js")),
-        ("player.html", include_str!("../web/player.html")),
-        ("player.js", include_str!("../web/player.js")),
+        ("panel/panel.html", include_str!("../web/panel.html")),
+        ("panel/panel.js", include_str!("../web/panel.js")),
+        ("player/player.html", include_str!("../web/player.html")),
+        ("player/player.js", include_str!("../web/player.js")),
     ] {
-        let _ = std::fs::write(web_dir.join(file), text);
+        let path = web_dir.join(file);
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&web_dir));
+        let _ = std::fs::write(path, text);
     }
     library::install_bundled();
     let _ = system::create_shortcut(system::Place::StartMenu);

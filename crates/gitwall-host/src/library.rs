@@ -112,7 +112,8 @@ fn kind_url(rel: &str) -> Option<(Kind, String)> {
     if rel.starts_with("http://") || rel.starts_with("https://") {
         return Some((Kind::Url, rel.to_string()));
     }
-    let player = |kind| Some((kind, format!("https://app.example/player.html?src={}", escape(&local(rel), b"-_.~"))));
+    let player =
+        |kind| Some((kind, format!("https://player.example/player.html?src={}", escape(&local(rel), b"-_.~"))));
     match ext(rel).as_str() {
         "html" | "htm" => Some((Kind::Web, local(rel))),
         "wgsl" => Some((Kind::Shader, walls_dir().join(rel).to_string_lossy().into_owned())),
@@ -351,7 +352,7 @@ mod tests {
         assert!(kind("notes.txt").is_none());
         let (kind, url) = kind_url("clip.webm").unwrap();
         assert!(kind == Kind::Video);
-        assert_eq!(url, "https://app.example/player.html?src=https%3A%2F%2Fgw.example%2Fclip.webm");
+        assert_eq!(url, "https://player.example/player.html?src=https%3A%2F%2Fgw.example%2Fclip.webm");
         // The player decodes `src` once, so names with # or % must arrive still encoded.
         let (_, url) = kind_url("Beach #2 100%.webp").unwrap();
         assert!(url.ends_with("src=https%3A%2F%2Fgw.example%2FBeach%2520%25232%2520100%2525.webp"));
