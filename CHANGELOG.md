@@ -52,3 +52,4 @@ The first release.
 - gitwall makes its Start menu shortcut only when it's missing or opens another copy, instead of rewriting it at every start over any change made to it.
 - Every built-in web wallpaper has a Content Security Policy, as Koi Pond had: it runs only its own script files and loads nothing from anywhere, apart from the cover Vinyl gets with the song.
 - Inside the Machine shows the names Windows gives the PC's parts as text, so a name with markup in it can't change the page.
+- WebView2 keeps the crash reports of web wallpapers and websites, which hold what the page had in memory, in gitwall's browser profiles, which gitwall empties at every start, instead of sending them to Microsoft.

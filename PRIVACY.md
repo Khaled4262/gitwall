@@ -2,12 +2,12 @@
 
 gitwall has no account, collects nothing about you and has no server: it sends nothing anywhere itself. Websites you add as wallpapers and web wallpapers you allow the internet reach the internet, as pages in a browser do.
 
-Web wallpapers and websites run in Microsoft's WebView2 runtime, which is part of Windows. Like the rest of Windows, it sends Microsoft the diagnostic data that **Settings > Privacy & security > Diagnostics & feedback** allows, and it may report its own crashes to Microsoft. gitwall turns off its SmartScreen checks, which would send Microsoft the address of each page.
+Web wallpapers and websites run in Microsoft's WebView2 runtime, which is part of Windows. Like the rest of Windows, it sends Microsoft the diagnostic data that **Settings > Privacy & security > Diagnostics & feedback** allows. The reports of its crashes, which hold what a page had in memory, stay on this PC instead: gitwall has WebView2 keep them in its browser profiles, which it empties at every start. gitwall also turns off WebView2's SmartScreen checks, which would send Microsoft the address of each page.
 
 ## What gitwall keeps, and where
 
 - **The gitwall folder**, where `gitwall.exe` is: your settings in `gitwall-settings.json`, including what each wallpaper may have; the wallpapers you added; `gitwall-log.txt`; and `gitwall-bench.txt` after `--bench`.
-- **`%LOCALAPPDATA%\gitwall`**: gitwall's own pages, the browser profiles that web wallpapers and websites run in, and the names of the wallpapers it is loading. The browser profiles are emptied at every start, so a website's cookies and cache last only until gitwall starts again.
+- **`%LOCALAPPDATA%\gitwall`**: gitwall's own pages, the browser profiles that web wallpapers and websites run in, with the reports of any crashes of their pages, and the names of the wallpapers it is loading. The browser profiles are emptied at every start, so a website's cookies and cache, and crash reports, last only until gitwall starts again.
 - **A shortcut** in the Start menu, and on the desktop if you add one, and an entry in your sign-in apps while **Start with Windows** is on.
 
 **More > Remove gitwall from this PC** removes all of it except the gitwall folder, which you then delete (see the README's Uninstall section).

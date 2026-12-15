@@ -1,12 +1,12 @@
 # Automatic part of TESTING.md: runs the release build from a fresh folder and checks that it
 # starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
 # on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
-# loads a crashed web wallpaper again, draws the calendar over a page without giving it the
-# events, feeds live system and music data, but to an added wallpaper only once allowed, keeps an
-# added wallpaper offline until it may use the internet, frees the graphics card while hidden,
-# keeps its settings, leaves out a wallpaper it was still loading when it stopped, quits cleanly,
-# and removes itself from the PC when asked. While the screen is locked it checks that everything
-# pauses instead of what plays.
+# loads a crashed web wallpaper again and keeps its crash dump on the PC until the next start,
+# draws the calendar over a page without giving it the events, feeds live system and music data,
+# but to an added wallpaper only once allowed, keeps an added wallpaper offline until it may use
+# the internet, frees the graphics card while hidden, keeps its settings, leaves out a wallpaper
+# it was still loading when it stopped, quits cleanly, and removes itself from the PC when asked.
+# While the screen is locked it checks that everything pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -221,6 +221,15 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         if ($before) { Stop-Page $before[0]; Start-Sleep 5 }
         $after = @(Get-Pages koi-pond)
         Check 'loads a web wallpaper again after its page crashes' ($before -and $after.Count -eq $before.Count -and $after.id -notcontains $before[0].id)
+        # WebView2 keeps the page's crash dump in gitwall's browser profile and sends no report: in
+        # its crash database's settings.dat, uploads are off (bit 0 of byte 8) and none was tried
+        # (the time of the last try, from byte 16, is 0).
+        $crashpad = "$env:LOCALAPPDATA\gitwall\WebView2-offline\EBWebView\Crashpad"
+        $dumps = @(Get-ChildItem "$crashpad\reports" -Filter *.dmp -ErrorAction SilentlyContinue)
+        $db = if (Test-Path "$crashpad\settings.dat") { [IO.File]::ReadAllBytes("$crashpad\settings.dat") }
+        $sends = $db.Length -lt 24 -or ($db[8] -band 1) -or [BitConverter]::ToInt64($db, 16) -ne 0
+        Write-Host "      crash dumps: $($dumps.Count), uploads on or tried: $sends"
+        Check 'keeps the crash dump on this PC' ($dumps.Count -gt 0 -and -not $sends)
         # gitwall draws the calendar over the page in a window of its own: the page never gets the events.
         [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'calendar', value: true}); 1")
         Start-Sleep 2
@@ -340,6 +349,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     $app = Start-Gitwall
     $kept = Invoke-Page panel.html "[document.getElementById('clock').checked, document.querySelector('#fps .on').textContent].join()"
     Check 'keeps its settings and wallpaper after a restart' ($kept -eq 'true,60' -and (Invoke-Page example.com 'document.title'))
+    if ($dumps) { Check 'deletes crash dumps when it starts' (-not (Test-Path $dumps[0].FullName)) }
 
     # A wallpaper gitwall was still loading when it stopped, as if it had crashed gitwall, is left
     # out at the next start until it is chosen again.

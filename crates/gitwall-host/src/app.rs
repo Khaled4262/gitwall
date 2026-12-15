@@ -21,8 +21,9 @@ use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::IconExtWindows;
 use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use tray_icon::menu::{CheckMenuItem, MenuId};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use wry::{
-    DragDropEvent, MemoryUsageLevel, PermissionResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    DragDropEvent, MemoryUsageLevel, PermissionResponse, WebView, WebViewBuilder, WebViewBuilderExtWindows,
     WebViewExtWindows,
 };
 
@@ -78,26 +79,56 @@ fn from_panel(uri: &str) -> bool {
     uri == PANEL
 }
 
-/// Browser flags for pages that may not use the internet: wry's own (no mini menu or SmartScreen,
-/// sound without a click), then every request goes to a proxy that isn't there, requests to this
-/// PC's own servers too.
-const OFFLINE: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
-    --autoplay-policy=no-user-gesture-required --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>";
+/// Browser flags for every page, as wry sets them: no mini menu or SmartScreen, sound without a click.
+const BROWSER: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+/// Browser flags added for pages that may not use the internet: every request goes to a proxy that
+/// isn't there, requests to this PC's own servers too.
+const OFFLINE: &str = "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>";
 
 /// The browser profile for pages that may not use the internet, in `folder`. WebRTC sends straight
 /// past the proxy, and WebView2 ignores the browser flag that would stop it, so the profile's own
 /// setting keeps WebRTC to the proxy.
-fn offline_profile(folder: PathBuf) -> WebContext {
+fn offline_profile(folder: PathBuf) -> PathBuf {
     let prefs = folder.join("EBWebView").join("Default");
     let _ = std::fs::create_dir_all(&prefs);
     let _ = std::fs::write(prefs.join("Preferences"), r#"{"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}"#);
-    WebContext::new(Some(folder))
+    folder
 }
 
-/// A page that may not download files, use the camera, microphone, location or any other device,
-/// or fill in forms with what it saw before.
-fn guarded(ctx: &mut WebContext) -> WebViewBuilder<'_> {
-    WebViewBuilder::new_with_web_context(ctx)
+/// A WebView2 environment for the browser profile in `folder`, started with the browser flags
+/// `args`, as wry would make it except that WebView2 keeps its crash dumps in the profile, which
+/// gitwall empties at every start, instead of sending them to Microsoft: a dump holds what the page
+/// had in memory.
+fn environment(folder: &Path, args: &str) -> Option<ICoreWebView2Environment> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows::Win32::Globalization::*;
+    use windows::core::{HSTRING, PCWSTR};
+    let options = webview2_com::CoreWebView2EnvironmentOptions::default();
+    let mut language = [0; MAX_LOCALE_NAME as usize];
+    let length =
+        unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut language), LOCALE_ALLOW_NEUTRAL_NAMES) };
+    unsafe {
+        options.set_additional_browser_arguments(args.into());
+        options.set_language(String::from_utf16_lossy(&language[..(length as usize).saturating_sub(1)]));
+        options.set_is_custom_crash_reporting_enabled(true);
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let created = webview2_com::CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
+        let _ = tx.send(result.ok().and(env));
+        Ok(())
+    }));
+    let folder = HSTRING::from(folder.as_os_str());
+    let options = ICoreWebView2EnvironmentOptions::from(options);
+    unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &folder, &options, &created) }.ok()?;
+    webview2_com::wait_with_pump(rx).ok().flatten()
+}
+
+/// A page in `environment` that may not download files, use the camera, microphone, location or
+/// any other device, or fill in forms with what it saw before.
+fn guarded(environment: ICoreWebView2Environment) -> WebViewBuilder<'static> {
+    WebViewBuilder::new()
+        .with_environment(environment)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_download_started_handler(|_, _| false)
         .with_general_autofill_enabled(false)
@@ -233,11 +264,12 @@ pub struct App {
     desktop: Option<Desktop>,
     screens: Vec<Screen>,
     panel: Option<(Window, WebView)>,
-    /// The browser profile of pages that may use the internet: websites, and wallpapers allowed it.
-    ctx: WebContext,
-    /// The browser profile of every other page, with the `OFFLINE` flags. A profile's browser
-    /// keeps the flags of the page that started it, so the two can't share one.
-    offline: WebContext,
+    /// The folder of the browser profile for pages that may use the internet: websites, and
+    /// wallpapers allowed it.
+    online: PathBuf,
+    /// The folder of the browser profile for every other page, with the `OFFLINE` flags. A
+    /// profile's browser keeps the flags it started with, so the two can't share one.
+    offline: PathBuf,
     web_dir: PathBuf,
     proxy: EventLoopProxy<Event>,
     pause_item: CheckMenuItem,
@@ -284,7 +316,7 @@ impl App {
             desktop: None,
             screens: Vec::new(),
             panel: None,
-            ctx: WebContext::new(Some(data_dir.join("WebView2"))),
+            online: data_dir.join("WebView2"),
             offline: offline_profile(data_dir.join("WebView2-offline")),
             web_dir,
             proxy,
@@ -487,9 +519,15 @@ impl App {
         )
     }
 
-    /// A guarded page in the profile for pages that may, or may not, use the internet.
-    fn builder(&mut self, online: bool) -> WebViewBuilder<'_> {
-        if online { guarded(&mut self.ctx) } else { guarded(&mut self.offline).with_additional_browser_args(OFFLINE) }
+    /// A guarded page in the profile for pages that may, or may not, use the internet, unless
+    /// WebView2 can't start that profile.
+    fn builder(&self, online: bool) -> Option<WebViewBuilder<'static>> {
+        let environment = if online {
+            environment(&self.online, BROWSER)
+        } else {
+            environment(&self.offline, &format!("{BROWSER} {OFFLINE}"))
+        };
+        environment.map(guarded)
     }
 
     fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Option<WebView> {
@@ -506,7 +544,7 @@ impl App {
         );
         let reach = reach(w);
         let view = self
-            .builder(online)
+            .builder(online)?
             .with_initialization_script_for_main_only(overlay, true)
             .with_initialization_script_for_main_only(apply_settings, true)
             .with_autoplay(true)
@@ -798,9 +836,9 @@ impl App {
             builder = builder.with_position(PhysicalPosition::new(x, y));
         }
         let Ok(window) = builder.build(target) else { return };
+        let Some(builder) = self.builder(false) else { return };
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
-        let view = self
-            .builder(false)
+        let view = builder
             .with_background_color((22, 24, 29, 255))
             .with_navigation_handler(|url| url == PANEL)
             // A file dropped on the panel is added to the library, instead of being opened in its place.
@@ -1196,6 +1234,25 @@ mod tests {
             r"problem: .\wallpapers\sea\sea.wgsl: no such file; %USERPROFILE%\AppData"
         );
         assert_eq!(without_user_folders(log, Path::new(""), None), log, "nothing to hide");
+    }
+
+    #[test]
+    fn crash_dumps_stay_in_the_profile() {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment11;
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        use windows::core::{Interface, PWSTR};
+        // Not every machine that builds gitwall has WebView2.
+        if wry::webview_version().is_err() {
+            return;
+        }
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let profile = std::env::temp_dir().join("gitwall-test-profile");
+        let environment = environment(&profile, BROWSER).expect("WebView2 starts the profile");
+        let environment = environment.cast::<ICoreWebView2Environment11>().unwrap();
+        let mut dumps = PWSTR::null();
+        unsafe { environment.FailureReportFolderPath(&mut dumps) }.unwrap();
+        let dumps = PathBuf::from(webview2_com::take_pwstr(dumps));
+        assert!(dumps.starts_with(&profile), "{}", dumps.display());
     }
 
     #[test]
