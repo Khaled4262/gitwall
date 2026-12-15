@@ -4,18 +4,81 @@
 use std::collections::VecDeque;
 use std::f32::consts::PI;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
+use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 
 pub const BANDS: usize = 128;
 /// Samples per analysis: about 43 ms at 48 kHz, fine enough to tell the low notes apart.
 const SIZE: usize = 2048;
 
+/// How the sound card's mix format stores one sample.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sample {
+    Float,
+    Int16,
+    Int32,
+}
+
+impl Sample {
+    /// How to read samples of `format`, if gitwall can: from its tag, or the sub-format of a
+    /// `WAVEFORMATEXTENSIBLE`, and only if a frame holds every channel's sample.
+    ///
+    /// # Safety
+    /// `format` points to a `WAVEFORMATEX`, followed by the rest of a `WAVEFORMATEXTENSIBLE` when
+    /// its tag says so, as `GetMixFormat` gives.
+    unsafe fn of(format: *const WAVEFORMATEX) -> Option<Sample> {
+        let f = unsafe { *format };
+        let float = match u32::from(f.wFormatTag) {
+            WAVE_FORMAT_IEEE_FLOAT => true,
+            WAVE_FORMAT_PCM => false,
+            WAVE_FORMAT_EXTENSIBLE if f.cbSize >= 22 => {
+                let sub = unsafe { (*format.cast::<WAVEFORMATEXTENSIBLE>()).SubFormat };
+                match sub {
+                    KSDATAFORMAT_SUBTYPE_IEEE_FLOAT => true,
+                    KSDATAFORMAT_SUBTYPE_PCM => false,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        let sample = match (float, f.wBitsPerSample) {
+            (true, 32) => Sample::Float,
+            (false, 16) => Sample::Int16,
+            (false, 32) => Sample::Int32,
+            _ => return None,
+        };
+        let channels = usize::from(f.nChannels);
+        (channels > 0 && usize::from(f.nBlockAlign) >= channels * sample.size()).then_some(sample)
+    }
+
+    fn size(self) -> usize {
+        if self == Sample::Int16 { 2 } else { 4 }
+    }
+
+    /// The sample at `data`, from -1 to 1.
+    ///
+    /// # Safety
+    /// `data` points to `size()` readable bytes.
+    unsafe fn read(self, data: *const u8) -> f32 {
+        unsafe {
+            match self {
+                Sample::Float => data.cast::<f32>().read_unaligned(),
+                Sample::Int16 => f32::from(data.cast::<i16>().read_unaligned()) / 32768.0,
+                Sample::Int32 => data.cast::<i32>().read_unaligned() as f32 / 2_147_483_648.0,
+            }
+        }
+    }
+}
+
 /// The default playback device, listened to.
 pub struct Capture {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     channels: usize,
-    float: bool,
+    sample: Sample,
+    /// Bytes from one frame to the next.
+    frame: usize,
     rate: f32,
     samples: VecDeque<f32>,
     levels: [f32; BANDS],
@@ -29,19 +92,25 @@ impl Capture {
                 devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
             let format = client.GetMixFormat()?;
             let f = *format;
-            // The shared mode mix format is 32-bit float on current Windows; 16-bit is handled too.
-            let float = f.wBitsPerSample == 32;
-            let started =
-                client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 1_000_000, 0, format, None);
+            let started = match Sample::of(format) {
+                Some(sample) => client
+                    .Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 1_000_000, 0, format, None)
+                    .map(|()| sample),
+                None => Err(windows::core::Error::new(
+                    AUDCLNT_E_UNSUPPORTED_FORMAT,
+                    "the sound card mixes in an unknown format",
+                )),
+            };
             CoTaskMemFree(Some(format as _));
-            started?;
+            let sample = started?;
             let capture: IAudioCaptureClient = client.GetService()?;
             client.Start()?;
             Ok(Capture {
                 client,
                 capture,
-                channels: f.nChannels.max(1) as usize,
-                float,
+                channels: f.nChannels as usize,
+                sample,
+                frame: f.nBlockAlign as usize,
                 rate: f.nSamplesPerSec as f32,
                 samples: VecDeque::from(vec![0.0; SIZE]),
                 levels: [0.0; BANDS],
@@ -60,13 +129,11 @@ impl Capture {
                 let silent = flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0;
                 for frame in 0..frames as usize {
                     let mut sum = 0.0;
-                    for c in 0..self.channels {
-                        let i = frame * self.channels + c;
-                        sum += match (silent, self.float) {
-                            (true, _) => 0.0,
-                            (false, true) => *(data as *const f32).add(i),
-                            (false, false) => *(data as *const i16).add(i) as f32 / 32768.0,
-                        };
+                    if !silent {
+                        for c in 0..self.channels {
+                            // SAFETY: the buffer holds `frames` frames, each with every channel's sample.
+                            sum += self.sample.read(data.add(frame * self.frame + c * self.sample.size()));
+                        }
                     }
                     self.samples.push_back(sum / self.channels as f32);
                 }
@@ -150,6 +217,48 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::core::GUID;
+
+    #[test]
+    fn reads_the_sample_formats_windows_mixes_in() {
+        let of = |tag: u32, bits: u16, sub: GUID| {
+            let format = WAVEFORMATEXTENSIBLE {
+                Format: WAVEFORMATEX {
+                    wFormatTag: tag as u16,
+                    nChannels: 2,
+                    nBlockAlign: 2 * bits / 8,
+                    wBitsPerSample: bits,
+                    cbSize: 22,
+                    ..Default::default()
+                },
+                SubFormat: sub,
+                ..Default::default()
+            };
+            unsafe { Sample::of(&raw const format.Format) }
+        };
+        let none = GUID::zeroed();
+        assert_eq!(of(WAVE_FORMAT_IEEE_FLOAT, 32, none), Some(Sample::Float));
+        assert_eq!(of(WAVE_FORMAT_PCM, 16, none), Some(Sample::Int16));
+        assert_eq!(of(WAVE_FORMAT_EXTENSIBLE, 32, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT), Some(Sample::Float));
+        assert_eq!(of(WAVE_FORMAT_EXTENSIBLE, 32, KSDATAFORMAT_SUBTYPE_PCM), Some(Sample::Int32));
+        assert_eq!(of(WAVE_FORMAT_EXTENSIBLE, 16, KSDATAFORMAT_SUBTYPE_PCM), Some(Sample::Int16));
+        assert_eq!(of(WAVE_FORMAT_PCM, 8, none), None, "8-bit samples would be read past the buffer");
+        assert_eq!(of(WAVE_FORMAT_EXTENSIBLE, 24, KSDATAFORMAT_SUBTYPE_PCM), None);
+        assert_eq!(of(WAVE_FORMAT_EXTENSIBLE, 32, none), None);
+        let short = WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_IEEE_FLOAT as u16,
+            nChannels: 2,
+            nBlockAlign: 4,
+            wBitsPerSample: 32,
+            ..Default::default()
+        };
+        assert_eq!(unsafe { Sample::of(&short) }, None, "a frame must hold every channel's sample");
+        unsafe {
+            assert_eq!(Sample::Float.read(0.25f32.to_le_bytes().as_ptr()), 0.25);
+            assert_eq!(Sample::Int16.read((-16384i16).to_le_bytes().as_ptr()), -0.5);
+            assert_eq!(Sample::Int32.read(i32::MIN.to_le_bytes().as_ptr()), -1.0);
+        }
+    }
 
     #[test]
     fn a_tone_lights_its_own_band() {
