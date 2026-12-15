@@ -4,8 +4,8 @@
 # loads a crashed web wallpaper again, draws the calendar over a page without giving it the
 # events, feeds live system and music data, but to an added wallpaper only once allowed, keeps an
 # added wallpaper offline until it may use the internet, frees the graphics card while hidden,
-# keeps its settings and quits cleanly. While the screen is locked it checks that everything
-# pauses instead of what plays.
+# keeps its settings, leaves out a wallpaper it was still loading when it stopped, and quits
+# cleanly. While the screen is locked it checks that everything pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -336,6 +336,18 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     $app = Start-Gitwall
     $kept = Invoke-Page panel.html "[document.getElementById('clock').checked, document.querySelector('#fps .on').textContent].join()"
     Check 'keeps its settings and wallpaper after a restart' ($kept -eq 'true,60' -and (Invoke-Page example.com 'document.title'))
+
+    # A wallpaper gitwall was still loading when it stopped, as if it had crashed gitwall, is left
+    # out at the next start until it is chosen again.
+    [void](Test-Wallpaper 'koi-pond' panel.html '1')
+    [void](Stop-Gitwall $app)
+    New-Item "$env:LOCALAPPDATA\gitwall\loading" -ItemType Directory -Force | Out-Null
+    [IO.File]::WriteAllText("$env:LOCALAPPDATA\gitwall\loading\check", 'koi-pond')
+    $app = Start-Gitwall
+    $left = (Get-Content "$dir\gitwall-log.txt") -like 'problem: koi-pond is left out: gitwall stopped while loading it*'
+    $none = -not (Get-Pages koi-pond)
+    $again = (Test-Wallpaper 'koi-pond' koi-pond "document.querySelector('canvas').width") -gt 0
+    Check 'leaves out a wallpaper that stopped gitwall while loading, until chosen again' ($left -and $none -and $again)
 } finally {
     if (-not $app.HasExited) { [void](Stop-Gitwall $app) }
     if ($linkBackup) { [IO.File]::WriteAllBytes($link, $linkBackup) } else { Remove-Item $link -ErrorAction SilentlyContinue }
