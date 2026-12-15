@@ -66,6 +66,16 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 - [ ] **Start with Windows**: sign out and back in. gitwall starts without opening the panel.
 - [ ] **Shortcut on the desktop** adds a working icon.
 
+## Security
+
+The unit tests and the app check cover what a script can reach of [SECURITY.md](SECURITY.md). Check the rest by hand:
+
+- [ ] `scripts\package.ps1` stops in a checkout with uncommitted changes. In a clean one, it finishes only if `gitwall.exe` has the C runtime built in, Control Flow Guard, shadow stacks and DLLs from System32 only.
+- [ ] Copy any DLL into the gitwall folder twice, as `dwmapi.dll` and as `dxcompiler.dll`, then start gitwall. It runs as usual, and in PowerShell `(Get-Process gitwall).Modules.FileName` lists neither copy.
+- [ ] **More > Remove gitwall from this PC**. gitwall quits, and nothing of it is left in the Start menu, on the desktop, in Task Manager's **Startup apps** or in `%LOCALAPPDATA%`. The gitwall folder is as it was.
+- [ ] Download the zip from the draft release. `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall` passes, and `Get-FileHash` gives the SHA-256 in the release notes.
+- [ ] With the commit hooks on (see [CONTRIBUTING.md](CONTRIBUTING.md)), a commit that adds a file with your email address in it is stopped.
+
 ## Update
 
 - [ ] With an older version running, run the new `gitwall.exe`. The old copy quits, and the new one takes over.
