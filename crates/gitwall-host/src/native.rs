@@ -60,20 +60,27 @@ impl Native {
         let thread = std::thread::spawn(move || {
             // Pictures and the clock are made with COM objects.
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            // SAFETY: the window outlives this thread: `Native` is dropped, and joins it, first.
+            // SAFETY: the window outlives this thread: `Native` is dropped, and joins it, first. If
+            // `start` stops waiting, the window is the screen's, kept until the displays change,
+            // while the thread finishes and drops its canvas without drawing.
             let made = unsafe { Canvas::new(gpu.clone(), hwnd, rect.w as u32, rect.h as u32) }
                 .and_then(|canvas| Drawing::new(&gpu, canvas.format(), &painting).map(|d| (canvas, d)));
             match made {
                 Ok((canvas, drawing)) => {
-                    let _ = report.send(Ok(()));
-                    run(canvas, drawing, rect, options, receive, &feeds);
+                    if report.send(Ok(())).is_ok() {
+                        run(canvas, drawing, rect, options, receive, &feeds);
+                    }
                 }
                 Err(e) => {
                     let _ = report.send(Err(e));
                 }
             }
         });
-        result.recv().map_err(|e| e.to_string())??;
+        // The panel and every other screen wait meanwhile, so a wallpaper gets ten seconds.
+        match result.recv_timeout(Duration::from_secs(10)) {
+            Ok(made) => made?,
+            Err(_) => return Err("it took too long to start".into()),
+        }
         Ok(Native { send, thread: Some(thread) })
     }
 
