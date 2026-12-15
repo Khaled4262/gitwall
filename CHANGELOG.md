@@ -19,3 +19,7 @@ The first release.
 - Portable settings, saved next to `gitwall.exe`.
 - `--bench`, which measures the CPU, graphics card and memory each built-in wallpaper uses.
 - [The wallpaper formats](docs/format.md) and [a cookbook](docs/cookbook.md) for making wallpapers.
+
+### Security
+
+- The control panel takes orders only from its own page, and can't be sent to another one.

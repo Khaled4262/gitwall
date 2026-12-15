@@ -23,6 +23,8 @@ use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindo
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a shader or scene stays hidden before it frees the graphics card's memory.
 const SLEEP_AFTER: Duration = Duration::from_secs(30);
+/// The control panel: the only page gitwall takes orders from, and the only one its window shows.
+const PANEL: &str = "https://app.example/panel.html";
 
 /// Events delivered to the main loop.
 pub enum Event {
@@ -57,6 +59,12 @@ fn map_hosts(view: &WebView, web_dir: &Path) {
             );
         }
     }
+}
+
+/// Whether a message came from the control panel's own page, and not from anything it was made to
+/// show instead.
+fn from_panel(uri: &str) -> bool {
+    uri == PANEL
 }
 
 /// Tell the main loop when the page's renderer or browser process exits or stops responding.
@@ -599,13 +607,16 @@ impl App {
         let proxy = self.proxy.clone();
         let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_background_color((22, 24, 29, 255))
+            .with_navigation_handler(|url| url == PANEL)
             .with_ipc_handler(move |r| {
-                let _ = proxy.send_event(Event::Ipc(r.into_body()));
+                if from_panel(&r.uri().to_string()) {
+                    let _ = proxy.send_event(Event::Ipc(r.into_body()));
+                }
             })
             .build(&window);
         if let Ok(view) = view {
             map_hosts(&view, &self.web_dir);
-            let _ = view.load_url("https://app.example/panel.html");
+            let _ = view.load_url(PANEL);
             self.panel = Some((window, view));
         }
     }
@@ -815,6 +826,22 @@ fn js_text(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_panel_page_gives_orders() {
+        assert!(from_panel("https://app.example/panel.html"));
+        for other in [
+            "https://app.example/panel.html?x",
+            "https://app.example/other.html",
+            "https://gw.example/panel.html",
+            "https://player.example/player.html?src=x",
+            "https://example.com/",
+            "file:///C:/panel.html",
+            "",
+        ] {
+            assert!(!from_panel(other), "{other}");
+        }
+    }
 
     #[test]
     fn rotation_goes_round() {
