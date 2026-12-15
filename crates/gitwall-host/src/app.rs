@@ -1117,24 +1117,24 @@ fn shader_settings(cfg: &Config, w: &Wallpaper) -> Vec<(String, Setting)> {
         .collect()
 }
 
-/// The app's settings that a native wallpaper follows.
 /// The wallpaper after `current` in `ids`, going round; the first one if `current` isn't there.
 fn next_in<'a>(ids: &[&'a str], current: &str) -> Option<&'a str> {
     let at = ids.iter().position(|id| *id == current).map_or(0, |i| i + 1);
     ids.get(at % ids.len().max(1)).copied()
 }
 
+/// The app's settings that a native wallpaper follows.
 fn native_options(c: &Config, paused: bool) -> native::Options {
     native::Options { fps: c.fps, brightness: c.brightness as f32, mouse: c.mouse, paused }
 }
 
-/// Lively passes live data as JSON text: `value` as a JavaScript string literal.
 /// What a wallpaper page is told about gitwall's settings: the frame-rate cap and brightness. The
 /// clock and calendar are drawn over the page instead, so it learns nothing of the user's day.
 fn page_settings(cfg: &Config) -> Value {
     json!({ "fps": cfg.fps, "brightness": cfg.brightness })
 }
 
+/// Lively passes live data as JSON text: `value` as a JavaScript string literal.
 fn js_text(value: &impl std::fmt::Display) -> String {
     Value::String(value.to_string()).to_string()
 }
