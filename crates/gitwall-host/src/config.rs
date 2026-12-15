@@ -3,7 +3,11 @@ use crate::consent::Grant;
 use crate::library::{Wallpaper, root};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -28,6 +32,9 @@ pub struct Config {
     pub rotate: u32,
     /// Wallpaper id -> the live data the user let it have (see `consent`).
     pub grants: HashMap<String, Grant>,
+    /// Why the saved settings couldn't be used, if they couldn't (see `load`).
+    #[serde(skip)]
+    pub unreadable: Option<String>,
 }
 
 impl Default for Config {
@@ -46,6 +53,7 @@ impl Default for Config {
             mouse: true,
             rotate: 0,
             grants: HashMap::new(),
+            unreadable: None,
         }
     }
 }
@@ -56,7 +64,27 @@ fn path() -> PathBuf {
 
 impl Config {
     pub fn load() -> Config {
-        fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        Config::load_from(&path())
+    }
+
+    /// The settings saved at `path`, or the defaults. Settings that can't be read are moved aside
+    /// to a `.bad` file, so that the next save doesn't write over what the user may want back.
+    fn load_from(path: &Path) -> Config {
+        let text = match fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Config::default(),
+            read => read.map_err(|e| e.to_string()),
+        };
+        text.and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).unwrap_or_else(|e| {
+            let bad = path.with_extension("json.bad");
+            let kept = fs::rename(path, &bad).is_ok();
+            let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let why = format!(
+                "{} couldn't be read ({e}), so gitwall started with its default settings{}",
+                name(path),
+                if kept { format!(" and kept the old file as {}", name(&bad)) } else { String::new() }
+            );
+            Config { unreadable: Some(why), ..Config::default() }
+        })
     }
 
     /// Written to a temporary file first, so a crash mid-write never leaves a broken settings file.
@@ -110,6 +138,21 @@ mod tests {
         assert_eq!(values["fish"], 25);
         assert_eq!(values["night"], false);
         assert!(!values.contains_key("info"));
+    }
+
+    #[test]
+    fn unreadable_settings_are_kept_aside() {
+        let dir = std::env::temp_dir().join("gitwall-test-settings");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("gitwall-settings.json");
+        assert!(Config::load_from(&path).unreadable.is_none(), "having no settings yet is fine");
+        fs::write(&path, r#"{ "fps": 60, "#).unwrap();
+        let cfg = Config::load_from(&path);
+        assert!(cfg.unreadable.unwrap().contains("kept the old file as gitwall-settings.json.bad"));
+        assert_eq!(cfg.fps, Config::default().fps);
+        assert_eq!(fs::read_to_string(dir.join("gitwall-settings.json.bad")).unwrap(), r#"{ "fps": 60, "#);
+        assert!(!path.exists());
     }
 
     #[test]

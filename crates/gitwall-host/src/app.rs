@@ -370,6 +370,9 @@ impl App {
         for (id, why) in &self.left_out {
             log += &format!("\nproblem: {id} is left out: {why}");
         }
+        if let Some(why) = &self.cfg.unreadable {
+            log += &format!("\nproblem: {why}");
+        }
         for p in problems {
             log += &format!("\nproblem: {p}");
         }
