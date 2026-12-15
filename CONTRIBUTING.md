@@ -4,7 +4,7 @@ Thanks for helping with gitwall. This page covers how changes get from an idea t
 
 ## Build and test
 
-You need Windows 10 or 11 and Rust with the MSVC toolchain.
+You need Windows 10 or 11 and Rust with the MSVC toolchain. `rust-toolchain.toml` names the Rust release gitwall is built with, and rustup fetches it the first time you build.
 
 ```
 cargo fmt --check
