@@ -933,13 +933,7 @@ impl App {
         );
         let (proxy, id, asks) = (self.proxy.clone(), w.id.clone(), w.feeds);
         std::thread::spawn(move || {
-            let allow = "Allow".to_string();
-            let answer = rfd::MessageDialog::new()
-                .set_title("gitwall")
-                .set_description(text)
-                .set_buttons(rfd::MessageButtons::OkCancelCustom(allow.clone(), "Don't allow".into()))
-                .show();
-            let allowed = if answer == rfd::MessageDialogResult::Custom(allow) { asks } else { Feeds::default() };
+            let allowed = if consent::ask(&text) { asks } else { Feeds::default() };
             let _ = proxy.send_event(Event::Decided { id, files, allowed });
         });
     }
