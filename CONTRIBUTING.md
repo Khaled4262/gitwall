@@ -46,7 +46,7 @@ Before each commit they stop anything you probably don't mean to publish: a path
 
 - The first line says what the commit does, in at most 72 characters, starting with a verb: "Add wallpaper rotation", "Fix the clock on a second monitor".
 - After a blank line, the body says why, and anything a reviewer could not tell from the diff.
-- Stage files by name or with `git add -A`. `git commit -a` leaves out new files.
+- Stage files by name, or with `git add -A` once `git status` lists only files you mean to publish: it stages every new file in the folder, such as a wallpaper or calendar of your own. `git commit -a` leaves out new files.
 
 ## Pull requests
 
