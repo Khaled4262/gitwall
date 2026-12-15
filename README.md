@@ -73,7 +73,7 @@ cargo build --release
 
 `cargo test` runs the unit tests. Before a release, follow [TESTING.md](TESTING.md): an automatic check of the running app, a measurement of every built-in wallpaper, then a short manual list.
 
-To make the release zip on Windows:
+To make the release zip on Windows, from a checkout with no uncommitted changes (add `-AllowDirty` to package them anyway, for a test):
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1
