@@ -47,6 +47,7 @@ pub struct Wallpaper {
 
 /// Live data a wallpaper asks for with `Arguments` in `LivelyInfo.json`, as in Lively. A shader
 /// that calls `audio(...)` and a scene with a `music` layer get the audio levels without asking.
+/// Websites, videos and pictures get none.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Feeds {
     /// `--system-information`: CPU, GPU, memory and network use.
@@ -59,6 +60,9 @@ pub struct Feeds {
 
 impl Feeds {
     fn new(arguments: &str, kind: Kind, file: &Path) -> Feeds {
+        if !matches!(kind, Kind::Web | Kind::Shader | Kind::Scene) {
+            return Feeds::default();
+        }
         let listens = || {
             let needs = match kind {
                 Kind::Shader => "audio(",
@@ -572,6 +576,13 @@ mod tests {
             fs::write(dir.join("LivelyInfo.json"), info).unwrap();
             assert!(from_folder("wall", &dir).is_err(), "{info}");
         }
+    }
+
+    #[test]
+    fn websites_get_no_live_data() {
+        let asks = "--system-information --system-nowplaying --audio";
+        assert_eq!(Feeds::new(asks, Kind::Url, Path::new("")), Feeds::default());
+        assert_eq!(Feeds::new(asks, Kind::Web, Path::new("")), Feeds { system: true, music: true, audio: true });
     }
 
     #[test]

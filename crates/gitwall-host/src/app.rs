@@ -385,9 +385,16 @@ impl App {
         Some(view)
     }
 
+    /// Send the mouse to the pages on show, websites aside: what a person does on their desktop is
+    /// none of a website's business.
     fn update_input_targets(&self) {
-        let targets: Vec<_> =
-            self.screens.iter().filter(|s| s.view.is_some() && !s.paused).map(|s| (s.monitor.rect, s.host.0)).collect();
+        let local = |s: &Screen| self.lib.iter().any(|w| w.id == s.wallpaper && w.kind != Kind::Url);
+        let targets: Vec<_> = self
+            .screens
+            .iter()
+            .filter(|s| s.view.is_some() && !s.paused && local(s))
+            .map(|s| (s.monitor.rect, s.host.0))
+            .collect();
         input::set_targets(&targets);
     }
 
