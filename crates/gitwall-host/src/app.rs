@@ -153,6 +153,8 @@ struct Screen {
     asleep: bool,
     /// Live data the wallpaper wants.
     feeds: Feeds,
+    /// The fingerprint of a web page's files when it loaded (see `consent`).
+    files: String,
     /// Its page failed: it is loaded again at the next tick.
     failed: bool,
 }
@@ -209,7 +211,7 @@ impl App {
     ) -> App {
         input::enable(cfg.mouse);
         let (lib, skipped) = library::scan();
-        if consent::approve_bundled(&mut cfg.grants, &lib) {
+        if consent::approve_bundled(&mut cfg.grants, &lib, Wallpaper::fingerprint) {
             cfg.save();
         }
         let events = if cfg.calendar { calendar::events() } else { Vec::new() };
@@ -287,6 +289,7 @@ impl App {
                 hidden_since: None,
                 asleep: false,
                 feeds: Feeds::default(),
+                files: String::new(),
                 failed: false,
             });
         }
@@ -342,7 +345,8 @@ impl App {
             s.wallpaper = want;
             s.feeds = Feeds::default();
             if let Some(mut w) = self.lib.iter().find(|w| w.id == s.wallpaper).cloned() {
-                w.feeds = self.permitted(&w);
+                s.files = w.fingerprint();
+                w.feeds = self.permitted(&w, &s.files);
                 if matches!(w.kind, Kind::Shader | Kind::Scene) {
                     match self.native_view(s, &w) {
                         Ok(n) => {
@@ -761,21 +765,25 @@ impl App {
         let _ = panel.evaluate_script(&format!("render({state})"));
     }
 
-    /// For each web wallpaper that asks for live data, what it asks for and what it has.
+    /// For each web wallpaper on show that asks for live data, what it asks for and what it has.
     fn permissions(&self) -> Map<String, Value> {
-        let has = |w: &Wallpaper| consent::allowed(w, self.cfg.grants.get(&w.id), &w.files);
-        let asking = self.lib.iter().filter(|w| consent::asks(w));
-        asking.map(|w| (w.id.clone(), json!({ "asks": w.feeds, "has": has(w) }))).collect()
+        let mut shown = Map::new();
+        for s in &self.screens {
+            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper && consent::asks(w)) {
+                let has = consent::allowed(w, self.cfg.grants.get(&w.id), &s.files);
+                shown.insert(w.id.clone(), json!({ "asks": w.feeds, "has": has }));
+            }
+        }
+        shown
     }
 
-    /// The live data `w` may have now. A web page gets none while the user hasn't decided for the
-    /// files it has now, and they are asked.
-    fn permitted(&mut self, w: &Wallpaper) -> Feeds {
-        let files = w.files_now();
-        if consent::undecided(w, self.cfg.grants.get(&w.id), &files) {
-            self.ask(w, files.clone());
+    /// The live data `w` may have, with `files` the fingerprint of its files now. A web page gets
+    /// none while the user hasn't decided for those files, and they are asked.
+    fn permitted(&mut self, w: &Wallpaper, files: &str) -> Feeds {
+        if consent::undecided(w, self.cfg.grants.get(&w.id), files) {
+            self.ask(w, files.to_string());
         }
-        consent::allowed(w, self.cfg.grants.get(&w.id), &files)
+        consent::allowed(w, self.cfg.grants.get(&w.id), files)
     }
 
     /// Ask whether `w` may have the live data it asks for, for the files it has now. The question
@@ -820,14 +828,15 @@ impl App {
     fn set_grant(&mut self, id: &str, key: &str, on: bool) {
         self.rescan();
         let Some(w) = self.lib.iter().find(|w| w.id == id && consent::asks(w)) else { return };
-        let mut allowed = consent::allowed(w, self.cfg.grants.get(id), &w.files);
+        let files = w.fingerprint();
+        let mut allowed = consent::allowed(w, self.cfg.grants.get(id), &files);
         match key {
             "system" => allowed.system = on,
             "music" => allowed.music = on,
             "audio" => allowed.audio = on,
             _ => return,
         }
-        self.cfg.grants.insert(id.to_string(), Grant { files: w.files.clone(), allowed });
+        self.cfg.grants.insert(id.to_string(), Grant { files, allowed });
         self.cfg.save();
         self.restart(id);
     }
@@ -932,10 +941,11 @@ impl App {
             problems.push(format!("Couldn't add {id}: {why}"));
         }
         for id in &added {
-            if let Some(w) = self.lib.iter().find(|w| &w.id == id).cloned()
-                && consent::undecided(&w, self.cfg.grants.get(id), &w.files)
-            {
-                self.ask(&w, w.files.clone());
+            if let Some(w) = self.lib.iter().find(|w| &w.id == id).cloned() {
+                let files = w.fingerprint();
+                if consent::undecided(&w, self.cfg.grants.get(id), &files) {
+                    self.ask(&w, files);
+                }
             }
             // A wallpaper added again shows its new files.
             self.restart(id);
@@ -1067,7 +1077,6 @@ mod tests {
             thumb: None,
             props: None,
             feeds: Feeds::default(),
-            files: String::new(),
         };
         let pond = reach(&page(Kind::Web, "https://pond-0123.example/index.html"));
         assert!("https://pond-0123.example/next.html".starts_with(&pond));

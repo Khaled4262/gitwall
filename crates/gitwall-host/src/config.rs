@@ -103,7 +103,6 @@ mod tests {
                 "info": { "type": "label" }
             })),
             feeds: Default::default(),
-            files: String::new(),
         };
         let mut cfg = Config::default();
         cfg.props.insert("pond".into(), Map::from_iter([("fish".to_string(), Value::from(25))]));

@@ -44,14 +44,23 @@ pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
     }
 }
 
-/// Allow the built-in wallpapers what they ask for, while their files are the ones this version
-/// of gitwall wrote. A choice the user made stays across versions. Returns whether to save.
-pub fn approve_bundled(grants: &mut HashMap<String, Grant>, lib: &[Wallpaper]) -> bool {
+/// Allow the built-in wallpapers what they ask for, while `files` finds their files to be the ones
+/// this version of gitwall wrote. A choice the user made stays across versions. Returns whether to
+/// save.
+pub fn approve_bundled(
+    grants: &mut HashMap<String, Grant>,
+    lib: &[Wallpaper],
+    files: impl Fn(&Wallpaper) -> String,
+) -> bool {
     let mut changed = false;
-    for w in lib.iter().filter(|w| asks(w) && library::shipped(&w.id).as_ref() == Some(&w.files)) {
+    let as_shipped = lib.iter().filter(|w| asks(w)).filter_map(|w| {
+        let shipped = library::shipped(&w.id)?;
+        (files(w) == shipped).then_some((w, shipped))
+    });
+    for (w, shipped) in as_shipped {
         let grant = grants.entry(w.id.clone()).or_insert_with(|| Grant { files: String::new(), allowed: w.feeds });
-        changed |= grant.files != w.files;
-        grant.files.clone_from(&w.files);
+        changed |= grant.files != shipped;
+        grant.files = shipped;
     }
     changed
 }
@@ -161,17 +170,8 @@ impl Drop for Sha256 {
 mod tests {
     use super::*;
 
-    fn wallpaper(id: &str, kind: Kind, feeds: Feeds, files: &str) -> Wallpaper {
-        Wallpaper {
-            id: id.into(),
-            title: id.into(),
-            kind,
-            url: String::new(),
-            thumb: None,
-            props: None,
-            feeds,
-            files: files.into(),
-        }
+    fn wallpaper(id: &str, kind: Kind, feeds: Feeds) -> Wallpaper {
+        Wallpaper { id: id.into(), title: id.into(), kind, url: String::new(), thumb: None, props: None, feeds }
     }
 
     const SYSTEM_AND_MUSIC: Feeds = Feeds { system: true, music: true, audio: false };
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn pages_get_only_what_was_allowed_for_their_files() {
-        let page = wallpaper("monitor", Kind::Web, SYSTEM_AND_MUSIC, "");
+        let page = wallpaper("monitor", Kind::Web, SYSTEM_AND_MUSIC);
         let music = Grant { files: "a".into(), allowed: Feeds { music: true, audio: true, ..Feeds::default() } };
         assert!(undecided(&page, None, "a"));
         assert_eq!(allowed(&page, None, "a"), Feeds::default());
@@ -193,12 +193,12 @@ mod tests {
     #[test]
     fn only_pages_that_ask_are_asked() {
         let all = Grant { files: "a".into(), allowed: Feeds { system: true, music: true, audio: true } };
-        let quiet = wallpaper("quiet", Kind::Web, Feeds::default(), "");
+        let quiet = wallpaper("quiet", Kind::Web, Feeds::default());
         assert!(!undecided(&quiet, None, "a"));
-        let site = wallpaper("example.com.url", Kind::Url, SYSTEM_AND_MUSIC, "");
+        let site = wallpaper("example.com.url", Kind::Url, SYSTEM_AND_MUSIC);
         assert!(!undecided(&site, None, "a"));
         assert_eq!(allowed(&site, Some(&all), "a"), Feeds::default());
-        let shader = wallpaper("bars", Kind::Shader, Feeds { audio: true, ..Feeds::default() }, "");
+        let shader = wallpaper("bars", Kind::Shader, Feeds { audio: true, ..Feeds::default() });
         assert!(!undecided(&shader, None, ""));
         assert_eq!(allowed(&shader, None, ""), Feeds { audio: true, ..Feeds::default() });
     }
@@ -206,20 +206,20 @@ mod tests {
     #[test]
     fn built_in_pages_come_allowed_what_they_ask() {
         let shipped = library::shipped("vinyl").unwrap();
+        let as_shipped = |_: &Wallpaper| shipped.clone();
+        let lib = [wallpaper("vinyl", Kind::Web, MUSIC), wallpaper("my-vinyl", Kind::Web, MUSIC)];
         let mut grants = HashMap::new();
-        let lib = [wallpaper("vinyl", Kind::Web, MUSIC, &shipped), wallpaper("my-vinyl", Kind::Web, MUSIC, &shipped)];
-        assert!(approve_bundled(&mut grants, &lib));
+        assert!(approve_bundled(&mut grants, &lib, as_shipped));
         assert_eq!(grants["vinyl"], Grant { files: shipped.clone(), allowed: MUSIC });
         assert!(!grants.contains_key("my-vinyl"));
         // Files gitwall didn't write are asked about like any others.
-        let edited = [wallpaper("vinyl", Kind::Web, MUSIC, "edited")];
-        assert!(!approve_bundled(&mut grants, &edited));
-        assert!(undecided(&edited[0], grants.get("vinyl"), "edited"));
+        assert!(!approve_bundled(&mut grants, &lib, |_| "edited".into()));
+        assert!(undecided(&lib[0], grants.get("vinyl"), "edited"));
         // The user's choice stays, also when a new version of gitwall brings new files.
         grants.get_mut("vinyl").unwrap().allowed = Feeds::default();
-        assert!(!approve_bundled(&mut grants, &lib));
+        assert!(!approve_bundled(&mut grants, &lib, as_shipped));
         grants.get_mut("vinyl").unwrap().files = "an earlier version".into();
-        assert!(approve_bundled(&mut grants, &lib));
+        assert!(approve_bundled(&mut grants, &lib, as_shipped));
         assert_eq!(grants["vinyl"], Grant { files: shipped, allowed: Feeds::default() });
     }
 

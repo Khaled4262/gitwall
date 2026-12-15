@@ -44,15 +44,12 @@ pub struct Wallpaper {
     pub props: Option<Value>,
     #[serde(skip)]
     pub feeds: Feeds,
-    /// For a web page that asks for live data, the fingerprint of its files when the library was
-    /// read (see `consent`).
-    #[serde(skip)]
-    pub files: String,
 }
 
 impl Wallpaper {
-    /// The fingerprint of the wallpaper's files now, if it is a web page that asks for live data.
-    pub fn files_now(&self) -> String {
+    /// The fingerprint of the wallpaper's files now (see `consent`), if it is a web page that asks
+    /// for live data. It reads every file, so it is taken only when needed.
+    pub fn fingerprint(&self) -> String {
         if consent::asks(self) { consent::fingerprint(&walls_dir().join(&self.id)) } else { String::new() }
     }
 }
@@ -304,7 +301,7 @@ fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
         .chain(THUMBNAILS.iter().copied())
         .find(|t| path.join(t).is_file())
         .map(|t| local(&format!("{name}/{t}")));
-    let mut w = Wallpaper {
+    Ok(Some(Wallpaper {
         id: name.to_string(),
         title: info["Title"].as_str().map_or_else(|| title_of(name), String::from),
         kind,
@@ -312,10 +309,7 @@ fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
         thumb,
         props: read_json(&path.join("LivelyProperties.json")),
         feeds: Feeds::new(info["Arguments"].as_str().unwrap_or_default(), kind, &walls_dir().join(&rel)),
-        files: String::new(),
-    };
-    w.files = w.files_now();
-    Ok(Some(w))
+    }))
 }
 
 fn from_file(name: &str) -> Result<Option<Wallpaper>, String> {
@@ -329,7 +323,6 @@ fn from_file(name: &str) -> Result<Option<Wallpaper>, String> {
         thumb,
         props: None,
         feeds: Feeds::new("", kind, &walls_dir().join(name)),
-        files: String::new(),
     }))
 }
 
