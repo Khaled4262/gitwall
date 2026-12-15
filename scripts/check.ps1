@@ -6,7 +6,8 @@
 # but to an added wallpaper only once allowed, keeps an added wallpaper offline until it may use
 # the internet, frees the graphics card while hidden, keeps its settings, leaves out a wallpaper
 # it was still loading when it stopped, quits cleanly, and removes itself from the PC when asked.
-# While the screen is locked it checks that everything pauses instead of what plays.
+# While the screen is locked it checks that everything pauses instead of what plays. First it
+# runs the unit tests that need a desktop, which `cargo test` leaves out.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -125,6 +126,19 @@ function Stop-Gitwall($process) {
     $quit.Close()
     $exited
 }
+
+# Unit tests that need a desktop, which CI runners may not have: they are marked #[ignore], so
+# `cargo test` leaves them out, and run here, each as a check.
+$ErrorActionPreference = 'Continue'
+$tests = @(cargo test --locked --release --manifest-path "$PSScriptRoot\..\Cargo.toml" -- --ignored 2>&1 | ForEach-Object { "$_" })
+$ErrorActionPreference = 'Stop'
+$ran = @($tests -match '^test \S+ \.\.\. \S+$')
+foreach ($test in $ran) {
+    $null = $test -match '^test (\S+::)?(\S+) \.\.\. (\S+)$'
+    Check "$($Matches[2].Replace('_', ' ')) (unit test)" ($Matches[3] -eq 'ok')
+}
+if (-not $ran -or $LASTEXITCODE) { $tests -notmatch '^\s*(Compiling|Finished|Running|Doc-tests|running|test |$)' | Write-Host }
+if (-not $ran) { Check 'runs the unit tests that need a desktop' $false }
 
 # gitwall points its shortcuts and the sign-in entry at the exe it runs, and the last check removes
 # them; put them back afterwards.

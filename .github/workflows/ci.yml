@@ -30,6 +30,7 @@ jobs:
       # --locked: build with the versions in Cargo.lock, or fail if it is out of date.
       - run: cargo clippy --locked --release --all-targets -- -D warnings
       # The runner has no graphics card: the shader test uses Windows' software renderer (WARP).
+      # Tests that need a desktop are marked #[ignore]: scripts/check.ps1 runs them.
       - run: cargo test --locked --release
 
   # Dependencies against deny.toml: security advisories, licences, versions and sources.

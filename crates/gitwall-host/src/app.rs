@@ -1231,14 +1231,11 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs WebView2 and an interactive desktop; scripts/check.ps1 runs it"]
     fn crash_dumps_stay_in_the_profile() {
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment11;
         use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
         use windows::core::{Interface, PWSTR};
-        // Not every machine that builds gitwall has WebView2.
-        if wry::webview_version().is_err() {
-            return;
-        }
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let profile = std::env::temp_dir().join("gitwall-test-profile");
         let environment = environment(&profile, BROWSER).expect("WebView2 starts the profile");

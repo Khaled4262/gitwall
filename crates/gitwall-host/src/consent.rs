@@ -266,6 +266,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs an interactive desktop; scripts/check.ps1 runs it"]
     fn only_a_click_on_allow_allows() {
         for (how, allows) in [(Answer::Enter, false), (Answer::Escape, false), (Answer::ClickAllow, true)] {
             let thread = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
