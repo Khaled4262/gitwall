@@ -1,9 +1,10 @@
 # Automatic part of TESTING.md: runs the release build from a fresh folder and checks that it
 # starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
 # on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
-# loads a crashed web wallpaper again, feeds live system and music data, frees the graphics card
-# while hidden, keeps its settings and quits cleanly. While the screen is locked it checks that
-# everything pauses instead of what plays.
+# loads a crashed web wallpaper again, draws the calendar over a page without giving it the
+# events, feeds live system and music data, frees the graphics card while hidden, keeps its
+# settings and quits cleanly. While the screen is locked it checks that everything pauses instead
+# of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -33,6 +34,7 @@ public static class Win {
   public static List<IntPtr> Hosts() { return Find(IntPtr.Zero, "gitwallHost"); }
   public static bool HasPage(IntPtr host) { return Find(host, "Chrome_RenderWidgetHostHWND").Count > 0; }
   public static bool Showing(IntPtr host) { var v = Find(host, "WRY_WEBVIEW"); return v.Count > 0 && IsWindowVisible(v[0]); }
+  public static bool CardsShowing() { foreach (var h in Hosts()) foreach (var c in Find(h, "gitwallCards")) if (IsWindowVisible(c)) return true; return false; }
   [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   // A fingerprint of what the wallpaper windows show now: the sum of a grid of their pixels.
   public static long Frame() {
@@ -124,6 +126,8 @@ $dir = Join-Path $env:TEMP 'gitwall-check'
 Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $dir -ItemType Directory | Out-Null
 Copy-Item $Exe $dir
+$today = Get-Date -Format 'yyyy-MM-dd'
+Set-Content "$dir\calendar.json" "{ `"events`": [ { `"title`": `"gitwall check event`", `"start`": `"$today`", `"allDay`": true } ] }"
 $app = Start-Gitwall
 try {
     Check 'starts and keeps running' (-not $app.HasExited)
@@ -204,6 +208,12 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         if ($before) { Stop-Page $before[0]; Start-Sleep 5 }
         $after = @(Get-Pages koi-pond)
         Check 'loads a web wallpaper again after its page crashes' ($before -and $after.Count -eq $before.Count -and $after.id -notcontains $before[0].id)
+        # gitwall draws the calendar over the page in a window of its own: the page never gets the events.
+        [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'calendar', value: true}); 1")
+        Start-Sleep 2
+        $page = Invoke-Page koi-pond "JSON.stringify(window.__gw.o) + document.documentElement.outerHTML"
+        Check 'draws the calendar over a web wallpaper, out of its reach' ([Win]::CardsShowing() -and $page -and $page -notlike '*gitwall check event*')
+        [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'calendar', value: false}); 1")
 
         # Shader and scene wallpapers, drawn by gitwall itself: they should move, and stand still
         # while paused.
