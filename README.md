@@ -124,9 +124,9 @@ docs/               the wallpaper formats
 scripts/            release packaging and the app check
 ```
 
-## Security
+## Security and privacy
 
-See [SECURITY.md](SECURITY.md) for what gitwall guards against and how to report a security problem privately.
+See [SECURITY.md](SECURITY.md) for what gitwall guards against and how to report a security problem privately, and [PRIVACY.md](PRIVACY.md) for what gitwall keeps and what wallpapers see.
 
 ## Contributing
 

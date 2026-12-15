@@ -1,0 +1,27 @@
+# Privacy
+
+gitwall has no account, collects nothing about you and has no server: it sends nothing anywhere itself. Websites you add as wallpapers and web wallpapers you allow the internet reach the internet, as pages in a browser do.
+
+Web wallpapers and websites run in Microsoft's WebView2 runtime, which is part of Windows. Like the rest of Windows, it sends Microsoft the diagnostic data that **Settings > Privacy & security > Diagnostics & feedback** allows, and it may report its own crashes to Microsoft. gitwall turns off its SmartScreen checks, which would send Microsoft the address of each page.
+
+## What gitwall keeps, and where
+
+- **The gitwall folder**, where `gitwall.exe` is: your settings in `gitwall-settings.json`, including what each wallpaper may have; the wallpapers you added; `gitwall-log.txt`; and `gitwall-bench.txt` after `--bench`.
+- **`%LOCALAPPDATA%\gitwall`**: gitwall's own pages, the browser profiles that web wallpapers and websites run in, and the names of the wallpapers it is loading. The browser profiles are emptied at every start, so a website's cookies and cache last only until gitwall starts again.
+- **A shortcut** in the Start menu, and on the desktop if you add one, and an entry in your sign-in apps while **Start with Windows** is on.
+
+**More > Remove gitwall from this PC** removes all of it except the gitwall folder, which you then delete (see the README's Uninstall section).
+
+## What wallpapers see
+
+- **Live data** reaches a web wallpaper only once you allow it: how busy the PC is and the names of its processor, graphics card and network card; the song playing in any app, with its cover; and sound levels from what the PC plays (never the microphone). The built-in wallpapers come allowed what they ask for. A website gets none.
+- **The internet**: a web wallpaper can't reach the internet, the local network or this PC until you turn on **The internet** for it.
+- **The mouse**: wallpapers see where it is while **Wallpaper reacts to the mouse** is on. Websites don't.
+- **Your calendar**: gitwall reads `calendar.json` only while the calendar is on, and draws the events itself, so no wallpaper or website sees them.
+- **Websites** you add are the live web: like any site, they see your IP address. They run in gitwall's own browser profile, apart from your browser's cookies and sign-ins.
+
+Switches for each wallpaper are under **Wallpaper permissions** in the panel, and they turn off again when a wallpaper's files change.
+
+## The log
+
+`gitwall-log.txt` holds gitwall's version, which kind of desktop Windows has, each monitor's name, size, position and scaling, and any problem, such as a wallpaper it left out and why. Paths in it start at the gitwall folder (`.\`) or your user folder (`%USERPROFILE%`), so it doesn't show your Windows user name if you attach it to an issue.
