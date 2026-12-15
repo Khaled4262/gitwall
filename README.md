@@ -40,7 +40,7 @@ Open gitwall from the Start menu, the desktop shortcut or the tray icon to get b
 
 To update, run the new `gitwall.exe`. It replaces the running copy by itself, or says so if that copy doesn't close.
 
-If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It lists each monitor and where gitwall placed its window, and any wallpaper it left out and why: one that crashed or froze gitwall while loading isn't loaded at the next start, and one whose page stopped working three times in a minute isn't loaded again, until you choose it in the panel. If `gitwall-settings.json` can't be read, gitwall starts with its default settings and keeps the old file as `gitwall-settings.json.bad`.
+If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It holds gitwall's version, which kind of desktop Windows has, each monitor's name, size, position and scaling and where gitwall placed its window, and any problem, such as a wallpaper it left out and why: one that crashed or froze gitwall while loading isn't loaded at the next start, and one whose page stopped working three times in a minute isn't loaded again, until you choose it in the panel. Paths in it start at the gitwall folder (`.\`) or your user folder (`%USERPROFILE%`), so it doesn't show your Windows user name. If `gitwall-settings.json` can't be read, gitwall starts with its default settings and keeps the old file as `gitwall-settings.json.bad`.
 
 gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 already include.
 

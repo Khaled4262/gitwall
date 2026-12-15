@@ -164,6 +164,24 @@ fn failing(crashes: &mut Vec<Instant>, now: Instant) -> bool {
     crashes.len() >= 3
 }
 
+/// `text` with the gitwall folder written as `.` and the user's folder as `%USERPROFILE%`, so that
+/// a log attached to an issue doesn't show the user's name or where they keep things.
+fn without_user_folders(text: &str, gitwall: &Path, profile: Option<&Path>) -> String {
+    let mut text = text.to_string();
+    for (folder, name) in [(Some(gitwall), "."), (profile, "%USERPROFILE%")] {
+        let folder = folder.map(|f| f.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        if folder.is_empty() {
+            continue;
+        }
+        // Windows ignores case in paths. ASCII lowercase keeps every character's position.
+        let mut found = text.to_ascii_lowercase().match_indices(&folder).map(|(at, _)| at).collect::<Vec<_>>();
+        while let Some(at) = found.pop() {
+            text.replace_range(at..at + folder.len(), name);
+        }
+    }
+    text
+}
+
 struct Screen {
     monitor: Monitor,
     // The page or the GPU drawing that shows the wallpaper. Declared before `host` so they are
@@ -376,6 +394,8 @@ impl App {
         for p in problems {
             log += &format!("\nproblem: {p}");
         }
+        let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
+        let log = without_user_folders(&log, &library::root(), profile.as_deref());
         let _ = std::fs::write(library::root().join("gitwall-log.txt"), log + "\n");
     }
 
@@ -1154,6 +1174,17 @@ mod tests {
         assert!(!failing(&mut crashes, at(30)));
         assert!(!failing(&mut crashes, at(61)), "the first failure is over a minute old");
         assert!(failing(&mut crashes, at(80)));
+    }
+
+    #[test]
+    fn the_log_shows_no_user_folder() {
+        let (gitwall, profile) = (Path::new(r"D:\Profiles\Kim\Downloads\gitwall"), Path::new(r"D:\Profiles\Kim"));
+        let log = r"problem: D:\Profiles\Kim\Downloads\gitwall\wallpapers\sea\sea.wgsl: no such file; d:\profiles\KIM\AppData";
+        assert_eq!(
+            without_user_folders(log, gitwall, Some(profile)),
+            r"problem: .\wallpapers\sea\sea.wgsl: no such file; %USERPROFILE%\AppData"
+        );
+        assert_eq!(without_user_folders(log, Path::new(""), None), log, "nothing to hide");
     }
 
     #[test]

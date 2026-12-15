@@ -47,3 +47,4 @@ The first release.
 - gitwall loads Windows DLLs from System32 only, never from its own folder, so a DLL saved next to `gitwall.exe` in Downloads can't run inside it. Shaders are compiled with Windows' own compiler, so gitwall no longer looks for DXC's `dxcompiler.dll`.
 - The release zip stores its paths with forward slashes, so it unpacks into a `gitwall` folder with any unzip tool.
 - Each release zip has a signed attestation that GitHub built it from the released code; check it with `gh attestation verify`.
+- `gitwall-log.txt` writes paths from the gitwall folder (`.\`) or the user's folder (`%USERPROFILE%`), so a log attached to an issue doesn't show the Windows user name.
