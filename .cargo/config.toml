@@ -1,0 +1,8 @@
+# The Windows build's code generation. scripts\package.ps1 sets RUSTFLAGS, which replaces these, so
+# it repeats them: keep the two in step.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = [
+    # The C runtime is built into the exe, so it runs without the Visual C++ Redistributable and
+    # never loads a vcruntime140.dll left beside it.
+    "-C", "target-feature=+crt-static",
+]

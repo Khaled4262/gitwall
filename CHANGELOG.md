@@ -42,3 +42,4 @@ The first release.
 - A new version no longer runs beside an old copy that doesn't close within ten seconds: it says so and exits.
 - Settings that can't be read are kept as `gitwall-settings.json.bad` instead of being written over with the defaults, and `gitwall-log.txt` says why.
 - Music-reactive wallpapers read the sound card's samples by their real format, 16- or 32-bit whole numbers or 32-bit floats, and stay still on any other format instead of reading past the sound buffer.
+- `gitwall.exe` has the C runtime built in, so it runs without the Visual C++ Redistributable and never loads a `vcruntime140.dll` placed beside it.
