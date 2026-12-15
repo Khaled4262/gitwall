@@ -2,9 +2,9 @@
 # starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
 # on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
 # loads a crashed web wallpaper again, draws the calendar over a page without giving it the
-# events, feeds live system and music data, frees the graphics card while hidden, keeps its
-# settings and quits cleanly. While the screen is locked it checks that everything pauses instead
-# of what plays.
+# events, feeds live system and music data, but to an added wallpaper only once allowed, frees the
+# graphics card while hidden, keeps its settings and quits cleanly. While the screen is locked it
+# checks that everything pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -35,6 +35,10 @@ public static class Win {
   public static bool HasPage(IntPtr host) { return Find(host, "Chrome_RenderWidgetHostHWND").Count > 0; }
   public static bool Showing(IntPtr host) { var v = Find(host, "WRY_WEBVIEW"); return v.Count > 0 && IsWindowVisible(v[0]); }
   public static bool CardsShowing() { foreach (var h in Hosts()) foreach (var c in Find(h, "gitwallCards")) if (IsWindowVisible(c)) return true; return false; }
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  // Closes gitwall's question with Esc's answer, Don't allow; false if none is open.
+  public static bool Dismiss() { var h = FindWindow("#32770", "gitwall"); return h != IntPtr.Zero && PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
   [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   // A fingerprint of what the wallpaper windows show now: the sum of a grid of their pixels.
   public static long Frame() {
@@ -252,6 +256,21 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         Start-Sleep 6
         Check 'shows the song Windows is playing on Vinyl' ((Invoke-Page vinyl 'window.heard === true') -eq $true)
         Stop-Process -Id $song.Id -ErrorAction SilentlyContinue
+
+        # An added wallpaper that asks for live data runs without it while gitwall asks, and gets
+        # it once its switch in the panel is on.
+        $feeds = "$dir\wallpapers\check-feeds"
+        New-Item $feeds -ItemType Directory | Out-Null
+        Set-Content "$feeds\LivelyInfo.json" '{ "Title": "check feeds", "Arguments": "--system-information" }'
+        Set-Content "$feeds\index.html" '<script>window.calls = 0; window.livelySystemInformation = () => window.calls++</script>'
+        $before = Test-Wallpaper 'check-feeds' check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))'
+        $asked = [Win]::Dismiss()
+        Start-Sleep 1
+        [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-feeds', key: 'system', value: true}); 1")
+        Start-Sleep 4
+        $after = Invoke-Page check-feeds 'window.calls'
+        Write-Host "      readings: $before before allowing, $after after"
+        Check 'asks before an added wallpaper gets live data' ($asked -and $before -eq 0 -and $after -gt 0)
 
         # Hidden for long, a shader gives back the graphics card's memory, and starts again once
         # it can be seen. The window covers the main display, so the shader goes there and the
