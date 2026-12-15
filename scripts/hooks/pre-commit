@@ -1,0 +1,70 @@
+#!/bin/sh
+# Stops a commit that would publish something private: a path with a user name in it, an email
+# address other than a no-reply or example one, a file over 5 MB, a picture, video or sound
+# outside the bundled wallpapers, a commit address other than a no-reply one, or a match for a
+# pattern of your own. Turn it on once per clone:
+#   git config core.hooksPath scripts/hooks
+# Your own patterns, such as a client's name, go in .git/info/private-patterns, which git never
+# commits: extended regular expressions, one per line, matched in any case against the files'
+# contents and names and the commit message (see commit-msg).
+# CI runs `sh scripts/hooks/pre-commit --files` on every push: the checks of the files alone.
+
+mode=${1:-}
+message=${2:-}
+
+home='[a-z]:[\\/]+users[\\/]+[a-z0-9][a-z0-9._-]*|(^|[^a-z0-9._~-])/(users|home)/[a-z0-9][a-z0-9._-]*'
+email='[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}'
+# Addresses anyone may publish: GitHub's no-reply ones, others that take no mail, and the domains
+# reserved for examples.
+public='(@users\.noreply\.github\.com|(^|[^a-z0-9._%+-])noreply@[a-z0-9.-]+|@example\.(com|net|org)|\.(example|invalid|localhost|test))$'
+media='\.(aac|avi|avif|bmp|flac|gif|heic|jpe?g|m4a|m4v|mkv|mov|mp3|mp4|ogg|opus|png|psd|tiff?|wav|webm|webp|wma|wmv)$'
+patterns="$(git rev-parse --git-common-dir)/info/private-patterns"
+
+# Prints file:line:match wherever the extended regular expression $1 matches, in the commit
+# message or in the files to be committed; $2 is --text to search binary files too, or -I not to.
+find_text() {
+    if [ "$mode" = --message ]; then
+        # Git leaves comment lines, and everything below the scissors line, out of the message.
+        sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$message" | grep -H --label='commit message' -n -o -i -E -e "$1"
+    else
+        git grep --cached "$2" -n -o -i -E -e "$1"
+    fi
+}
+
+found=
+# Lists the findings $2, if any, under the heading $1.
+show() {
+    [ -n "$2" ] || return 0
+    printf '%s:\n' "$1" >&2
+    printf '%s\n' "$2" | sed 's/^/    /' >&2
+    found=1
+}
+
+# Binary files are searched for paths, which noise doesn't spell out, but not for addresses.
+show 'Paths with a user name in them' "$(find_text "$home" --text | grep -v -i -E '[\\/](default|public)$')"
+show 'Email addresses other than no-reply or example ones' "$(find_text "$email" -I | grep -v -i -E "$public")"
+
+if [ "$mode" != --message ]; then
+    show 'Files over 5 MB' "$(git ls-files --format='%(objectname) %(path)' |
+        git cat-file --batch-check='%(objectsize) %(rest)' | awk '$1 > 5242880 { sub(/^[0-9]+ /, ""); print }')"
+    show 'Pictures, videos or sounds outside wallpapers/' "$(git ls-files | grep -i -E "$media" | grep -v '^wallpapers/')"
+fi
+
+if [ -z "$mode" ] && { git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT; } |
+    sed 's/.*<\(.*\)>.*/\1/' | grep -q -v -i -E "$public"; then
+    show 'The commit would show an address other than a no-reply one' \
+        'git config user.email <id>+<login>@users.noreply.github.com (see github.com/settings/emails)'
+fi
+
+if [ -f "$patterns" ]; then
+    show "Matches for your patterns in $patterns" "$(tr -d '\r' <"$patterns" | grep -v -E '^[[:space:]]*(#|$)' |
+        while IFS= read -r pattern; do
+            find_text "$pattern" --text
+            [ "$mode" = --message ] || git ls-files | grep -i -E -e "$pattern" | sed 's/$/ (its name)/'
+        done)"
+fi
+
+if [ -n "$found" ]; then
+    echo 'Change or unstage these, then commit again. The checks are in scripts/hooks/pre-commit.' >&2
+    exit 1
+fi
