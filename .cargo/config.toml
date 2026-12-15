@@ -5,4 +5,6 @@ rustflags = [
     # The C runtime is built into the exe, so it runs without the Visual C++ Redistributable and
     # never loads a vcruntime140.dll left beside it.
     "-C", "target-feature=+crt-static",
+    # Control Flow Guard: Windows stops an indirect call to anything but the start of a function.
+    "-C", "control-flow-guard",
 ]
