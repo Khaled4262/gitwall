@@ -46,3 +46,4 @@ The first release.
 - `gitwall.exe` is built with Control Flow Guard and marked for hardware shadow stacks, so Windows stops more attempts to take over a running gitwall.
 - gitwall loads Windows DLLs from System32 only, never from its own folder, so a DLL saved next to `gitwall.exe` in Downloads can't run inside it. Shaders are compiled with Windows' own compiler, so gitwall no longer looks for DXC's `dxcompiler.dll`.
 - The release zip stores its paths with forward slashes, so it unpacks into a `gitwall` folder with any unzip tool.
+- Each release zip has a signed attestation that GitHub built it from the released code; check it with `gh attestation verify`.

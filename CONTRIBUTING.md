@@ -57,4 +57,4 @@ Open the pull request against `main` and fill in its checklist. It can be merged
    git push origin v0.2.0
    ```
 
-4. GitHub builds the zip and opens a draft release with that version's changelog section and the zip's SHA-256. Check the draft, then publish it.
+4. GitHub builds the zip, attests that it built it from the tag, and opens a draft release with that version's changelog section, the zip's SHA-256 and how to check the attestation. Check the draft, then publish it.
