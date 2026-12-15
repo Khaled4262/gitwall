@@ -365,13 +365,48 @@ pub fn import(src: &Path) -> std::io::Result<String> {
 
 /// Unpack a zip into `target`, replacing an earlier copy. A zip that holds one top folder is
 /// unpacked from inside it.
+/// The most an added zip may unpack to, so that a crafted one can't fill the disk.
+const ZIP_BYTES: u64 = 2 << 30;
+const ZIP_FILES: usize = 10_000;
+/// How many times its size in the zip a file past 1 MB may grow when unpacked: real files stay well
+/// below, and a zip bomb far above.
+const ZIP_GROWTH: u64 = 100;
+
+/// Refuse a zip that would unpack to too much. Unpacking stops each file at the size the zip
+/// gives for it, so those sizes can be trusted.
+fn small_enough(archive: &mut zip::ZipArchive<fs::File>) -> std::io::Result<()> {
+    if archive.len() > ZIP_FILES {
+        return Err(std::io::Error::other(format!("it holds more than {ZIP_FILES} files")));
+    }
+    let mut total = 0u64;
+    for i in 0..archive.len() {
+        let file = archive.by_index_raw(i)?;
+        if file.size() > file.compressed_size().saturating_mul(ZIP_GROWTH).max(1 << 20) {
+            let why = format!(
+                "{} grows more than {ZIP_GROWTH} times when unpacked, as only a damaged or crafted zip does",
+                file.name()?
+            );
+            return Err(std::io::Error::other(why));
+        }
+        total = total.saturating_add(file.size());
+    }
+    if total > ZIP_BYTES {
+        return Err(std::io::Error::other(format!("it would unpack to more than {} GB", ZIP_BYTES >> 30)));
+    }
+    Ok(())
+}
+
 fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
     let mut temp = target.as_os_str().to_owned();
     temp.push(".unpacking");
     let temp = PathBuf::from(temp);
     let _ = fs::remove_dir_all(&temp);
     let result = (|| -> std::io::Result<()> {
-        zip::ZipArchive::new(fs::File::open(zip)?)?.extract(&temp)?;
+        let mut archive = zip::ZipArchive::new(fs::File::open(zip)?)?;
+        small_enough(&mut archive)?;
+        // A link could lead a wallpaper's host out of its folder, so links aren't unpacked.
+        let links = zip::read::SymlinkExtractAction::NoExtract;
+        archive.extract_with_options(&temp, zip::read::ExtractOptions::default().symlink_action(links))?;
         let items: Vec<_> = fs::read_dir(&temp)?.flatten().collect();
         let root = match items.as_slice() {
             [only] if only.path().is_dir() => only.path(),
@@ -507,6 +542,35 @@ mod tests {
         let (dir, zip) = zip_with("escape", &[("../escaped.txt", "x"), ("index.html", "a")]);
         assert!(unpack(&zip, &dir.join("wall")).is_err());
         assert!(!dir.join("escaped.txt").exists() && !dir.join("wall").exists());
+    }
+
+    #[test]
+    fn zips_unpack_to_no_more_than_a_wallpaper_needs() {
+        use std::io::Write;
+        fn write(path: PathBuf, fill: impl FnOnce(&mut zip::ZipWriter<fs::File>)) -> PathBuf {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            fill(&mut zip);
+            zip.finish().unwrap();
+            path
+        }
+        let (dir, _) = zip_with("bomb", &[]);
+        let options = zip::write::SimpleFileOptions::default();
+        let bomb = write(dir.join("bomb.zip"), |z| {
+            z.start_file("zeros.bin", options).unwrap();
+            z.write_all(&vec![0; 4 << 20]).unwrap();
+        });
+        assert!(unpack(&bomb, &dir.join("bomb")).unwrap_err().to_string().contains("zeros.bin"));
+        let crowd = write(dir.join("crowd.zip"), |z| {
+            (0..=ZIP_FILES).for_each(|i| z.start_file(format!("{i}.txt"), options).unwrap())
+        });
+        assert!(unpack(&crowd, &dir.join("crowd")).unwrap_err().to_string().contains("files"));
+        let linked = write(dir.join("linked.zip"), |z| {
+            z.start_file("index.html", options).unwrap();
+            z.add_symlink("home", "C:\\Users", options).unwrap();
+        });
+        unpack(&linked, &dir.join("linked")).unwrap();
+        assert!(dir.join("linked/index.html").is_file() && fs::symlink_metadata(dir.join("linked/home")).is_err());
+        assert!(!dir.join("bomb").exists() && !dir.join("crowd").exists());
     }
 
     #[test]
