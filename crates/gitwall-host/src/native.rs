@@ -120,7 +120,9 @@ impl Drawing {
                 for (i, image) in scene.images().to_vec().iter().enumerate() {
                     let (w, h, px) = match image {
                         Image::File(file) => {
-                            let (w, h, px) = decode(&folder.join(file)).map_err(|e| format!("{file}: {e}"))?;
+                            let path = crate::library::inside(folder, file)
+                                .ok_or_else(|| format!("{file} isn't a file in the scene's folder"))?;
+                            let (w, h, px) = decode(&path).map_err(|e| format!("{file}: {e}"))?;
                             scene.set_image_size(i, w as f32, h as f32);
                             (w, h, px)
                         }
