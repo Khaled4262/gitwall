@@ -47,8 +47,12 @@ pub struct Gpu {
 impl Gpu {
     /// The power-saving adapter when there are two (the integrated one on a laptop).
     pub fn new() -> Result<Arc<Gpu>, String> {
+        // FXC is d3dcompiler_47.dll, part of Windows. wgpu's default would first look for DXC's
+        // dxcompiler.dll, which Windows doesn't have, wherever DLLs are searched for.
+        let dx12 = wgpu::Dx12BackendOptions { shader_compiler: wgpu::Dx12Compiler::Fxc, ..Default::default() };
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::DX12,
+            backend_options: wgpu::BackendOptions { dx12, ..Default::default() },
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
