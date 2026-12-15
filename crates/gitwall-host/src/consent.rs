@@ -1,7 +1,8 @@
-//! What a web wallpaper may know about the PC. It asks for live data in `LivelyInfo.json`, as in
-//! Lively (see `library::Feeds`), and gets it only once the user allows it for the files it has
-//! then: a change to any of them takes the permission back until the user decides again. The
-//! built-in wallpapers come allowed what they ask for.
+//! What a web wallpaper may know about the PC, and whether it may use the internet. It asks for
+//! live data in `LivelyInfo.json`, as in Lively (see `library::Feeds`), and gets it only once the
+//! user allows it for the files it has then; the internet is the user's to turn on. A change to any
+//! of its files takes both back, and the user is asked about live data again. The built-in
+//! wallpapers come allowed what they ask for.
 use crate::library::{self, Feeds, Kind, Wallpaper};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ pub struct Grant {
     /// The wallpaper's files when the user decided (see [`fingerprint`]).
     pub files: String,
     pub allowed: Feeds,
+    pub internet: bool,
 }
 
 /// Whether `w` is a web page that asks for live data, which the user decides on.
@@ -44,6 +46,16 @@ pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
     }
 }
 
+/// Whether `w` may use the internet: a website may, a web page once the user allowed it for
+/// `files`, and nothing else needs to.
+pub fn online(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
+    match w.kind {
+        Kind::Url => true,
+        Kind::Web => grant.is_some_and(|g| g.files == files && g.internet),
+        _ => false,
+    }
+}
+
 /// Allow the built-in wallpapers what they ask for, while `files` finds their files to be the ones
 /// this version of gitwall wrote. A choice the user made stays across versions. Returns whether to
 /// save.
@@ -58,7 +70,7 @@ pub fn approve_bundled(
         (files(w) == shipped).then_some((w, shipped))
     });
     for (w, shipped) in as_shipped {
-        let grant = grants.entry(w.id.clone()).or_insert_with(|| Grant { files: String::new(), allowed: w.feeds });
+        let grant = grants.entry(w.id.clone()).or_insert_with(|| Grant { allowed: w.feeds, ..Grant::default() });
         changed |= grant.files != shipped;
         grant.files = shipped;
     }
@@ -180,7 +192,11 @@ mod tests {
     #[test]
     fn pages_get_only_what_was_allowed_for_their_files() {
         let page = wallpaper("monitor", Kind::Web, SYSTEM_AND_MUSIC);
-        let music = Grant { files: "a".into(), allowed: Feeds { music: true, audio: true, ..Feeds::default() } };
+        let music = Grant {
+            files: "a".into(),
+            allowed: Feeds { music: true, audio: true, ..Feeds::default() },
+            internet: false,
+        };
         assert!(undecided(&page, None, "a"));
         assert_eq!(allowed(&page, None, "a"), Feeds::default());
         assert!(!undecided(&page, Some(&music), "a"));
@@ -191,8 +207,22 @@ mod tests {
     }
 
     #[test]
+    fn pages_go_online_only_once_allowed_for_their_files() {
+        let page = wallpaper("weather", Kind::Web, Feeds::default());
+        let grant = Grant { files: "a".into(), internet: true, ..Grant::default() };
+        assert!(!online(&page, None, "a"));
+        assert!(online(&page, Some(&grant), "a"));
+        // Changed files take it back.
+        assert!(!online(&page, Some(&grant), "b"));
+        assert!(!online(&page, Some(&Grant { files: "a".into(), ..Grant::default() }), "a"));
+        assert!(online(&wallpaper("example.com.url", Kind::Url, Feeds::default()), None, ""));
+        assert!(!online(&wallpaper("clip.mp4", Kind::Video, Feeds::default()), Some(&grant), ""));
+    }
+
+    #[test]
     fn only_pages_that_ask_are_asked() {
-        let all = Grant { files: "a".into(), allowed: Feeds { system: true, music: true, audio: true } };
+        let all =
+            Grant { files: "a".into(), allowed: Feeds { system: true, music: true, audio: true }, internet: true };
         let quiet = wallpaper("quiet", Kind::Web, Feeds::default());
         assert!(!undecided(&quiet, None, "a"));
         let site = wallpaper("example.com.url", Kind::Url, SYSTEM_AND_MUSIC);
@@ -210,7 +240,7 @@ mod tests {
         let lib = [wallpaper("vinyl", Kind::Web, MUSIC), wallpaper("my-vinyl", Kind::Web, MUSIC)];
         let mut grants = HashMap::new();
         assert!(approve_bundled(&mut grants, &lib, as_shipped));
-        assert_eq!(grants["vinyl"], Grant { files: shipped.clone(), allowed: MUSIC });
+        assert_eq!(grants["vinyl"], Grant { files: shipped.clone(), allowed: MUSIC, internet: false });
         assert!(!grants.contains_key("my-vinyl"));
         // Files gitwall didn't write are asked about like any others.
         assert!(!approve_bundled(&mut grants, &lib, |_| "edited".into()));
@@ -220,7 +250,7 @@ mod tests {
         assert!(!approve_bundled(&mut grants, &lib, as_shipped));
         grants.get_mut("vinyl").unwrap().files = "an earlier version".into();
         assert!(approve_bundled(&mut grants, &lib, as_shipped));
-        assert_eq!(grants["vinyl"], Grant { files: shipped, allowed: Feeds::default() });
+        assert_eq!(grants["vinyl"], Grant { files: shipped, allowed: Feeds::default(), internet: false });
     }
 
     #[test]

@@ -24,6 +24,8 @@ A page is served from an `https://` address of its own and can load the files in
 
 When a setting changes, gitwall calls `window.livelyPropertyListener(name, value)` in the page. It also calls it once on load for every setting. Mouse moves and left clicks on the desktop reach the page as normal pointer events. Websites get neither the mouse nor the live data below.
 
+A page runs offline: it can't reach the internet, servers on the PC or the local network, or anyone over WebRTC. A page that needs the internet, such as a weather wallpaper, works once the user turns on **The internet** for it under **Wallpaper permissions** in the panel. Like live data, it turns off again when any of the wallpaper's files change.
+
 ## Live data
 
 A page can ask for live data with `Arguments` in `LivelyInfo.json`, as in Lively:

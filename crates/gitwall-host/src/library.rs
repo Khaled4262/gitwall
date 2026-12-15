@@ -47,10 +47,10 @@ pub struct Wallpaper {
 }
 
 impl Wallpaper {
-    /// The fingerprint of the wallpaper's files now (see `consent`), if it is a web page that asks
-    /// for live data. It reads every file, so it is taken only when needed.
+    /// The fingerprint of the wallpaper's files now (see `consent`), if it is a web page. It reads
+    /// every file, so it is taken only when needed.
     pub fn fingerprint(&self) -> String {
-        if consent::asks(self) { consent::fingerprint(&walls_dir().join(&self.id)) } else { String::new() }
+        if self.kind == Kind::Web { consent::fingerprint(&walls_dir().join(&self.id)) } else { String::new() }
     }
 }
 

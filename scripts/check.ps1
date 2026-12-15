@@ -60,9 +60,12 @@ function Check($name, $ok) {
     if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name" -ForegroundColor Red; $script:failed++ }
 }
 
-# The pages whose address contains $page, from the WebView's debugging port.
+# The pages whose address contains $page, from the debugging ports of gitwall's two browsers: one
+# for pages that may use the internet, one for those that may not.
 function Get-Pages($page) {
-    (Invoke-RestMethod http://127.0.0.1:9229/json) | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" }
+    $ports = Get-Content "$env:LOCALAPPDATA\gitwall\WebView2*\EBWebView\DevToolsActivePort" -TotalCount 1 -ErrorAction SilentlyContinue
+    $targets = foreach ($port in $ports) { try { Invoke-RestMethod "http://127.0.0.1:$port/json" } catch {} }
+    $targets | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" }
 }
 
 # Runs JavaScript in the first page whose address contains $page and returns the result.
@@ -104,7 +107,8 @@ function Test-Wallpaper($id, $page, $js) {
 }
 
 function Start-Gitwall {
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9229'
+    # Each browser picks a free port and names it in its profile.
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=0'
     $process = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
     Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
     Start-Sleep 8

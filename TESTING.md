@@ -58,6 +58,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.
 - [ ] **Add files**: add a Lively `.zip` whose `LivelyInfo.json` has `"Arguments": "--system-information"`. gitwall asks whether it may see how busy the PC is, and after **Don't allow** its readings stay empty. Turn it on under **Wallpaper permissions** and they show. Edit a file in its folder and choose it again: gitwall asks again.
+- [ ] **Internet**: add a web wallpaper that loads something from the internet, such as a weather or news wallpaper. It shows nothing from the internet until you turn on **The internet** under **Wallpaper permissions**, and after you edit one of its files the switch is off again.
 - [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
 - [ ] Drag a picture from File Explorer onto the panel. It shows in the list. A `.txt` file dropped the same way gets a message instead.
 - [ ] **+ Website**: the address box opens and adds the site to the list. An `http://` address gets a message instead.

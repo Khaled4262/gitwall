@@ -7,7 +7,7 @@ const send = m => window.ipc.postMessage(JSON.stringify(m));
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const on = (el, type, f) => el.addEventListener(type, f);
 // The live data a web wallpaper can ask for, by the names gitwall gives them.
-const FEEDS = {system: 'How busy the PC is', music: 'The song playing', audio: 'Sound levels'};
+const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: 'The song playing', audio: 'Sound levels'};
 
 for (const el of document.querySelectorAll('.opt')) on(el, 'change', () => send({cmd: 'opt', key: el.id, value: el.checked}));
 on($('brightness'), 'input', e => send({cmd: 'opt', key: 'brightness', value: +e.target.value}));
@@ -57,8 +57,8 @@ function side(w) {
   side.w = w;
   const G = w && S.permissions[w.id];
   $('grantsBox').style.display = G ? '' : 'none';
-  $('grants').innerHTML = G ? Object.keys(FEEDS).filter(k => G.asks[k]).map(k =>
-    `<div class="row"><span>${FEEDS[k]}</span><input type="checkbox" class="sw" data-grant="${k}" ${G.has[k] ? 'checked' : ''}></div>`).join('') : '';
+  $('grants').innerHTML = G ? Object.keys(GRANTS).filter(k => G.asks[k]).map(k =>
+    `<div class="row"><span>${GRANTS[k]}</span><input type="checkbox" class="sw" data-grant="${k}" ${G.has[k] ? 'checked' : ''}></div>`).join('') : '';
   const P = (w && w.props) || {};
   $('propsBox').style.display = Object.keys(P).length ? '' : 'none';
   if (!w) return;

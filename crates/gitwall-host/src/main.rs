@@ -44,13 +44,14 @@ fn main() {
         args.iter().position(|a| a == bench::FLAG).map(|i| args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(30));
     let background = bench_secs.is_some() || args.iter().any(|a| a == system::BACKGROUND_FLAG);
 
-    // Our own pages and the WebView2 profile live in %LOCALAPPDATA%\gitwall. The profile is
+    // Our own pages and the WebView2 profiles live in %LOCALAPPDATA%\gitwall. The profiles are
     // cleared on start so an updated wallpaper is never served from an old cache. The panel and
     // the media player each get a folder, as each is served on its own host.
     let data_dir =
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("gitwall");
     let web_dir = data_dir.join("web");
     let _ = std::fs::remove_dir_all(data_dir.join("WebView2"));
+    let _ = std::fs::remove_dir_all(data_dir.join("WebView2-offline"));
     let _ = std::fs::remove_dir_all(&web_dir);
     for (file, text) in [
         ("panel/panel.html", include_str!("../web/panel.html")),

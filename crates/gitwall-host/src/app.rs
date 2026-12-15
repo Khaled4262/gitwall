@@ -78,6 +78,22 @@ fn from_panel(uri: &str) -> bool {
     uri == PANEL
 }
 
+/// Browser flags for pages that may not use the internet: wry's own (no mini menu or SmartScreen,
+/// sound without a click), then every request goes to a proxy that isn't there, requests to this
+/// PC's own servers too.
+const OFFLINE: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>";
+
+/// The browser profile for pages that may not use the internet, in `folder`. WebRTC sends straight
+/// past the proxy, and WebView2 ignores the browser flag that would stop it, so the profile's own
+/// setting keeps WebRTC to the proxy.
+fn offline_profile(folder: PathBuf) -> WebContext {
+    let prefs = folder.join("EBWebView").join("Default");
+    let _ = std::fs::create_dir_all(&prefs);
+    let _ = std::fs::write(prefs.join("Preferences"), r#"{"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}"#);
+    WebContext::new(Some(folder))
+}
+
 /// A page that may not download files, use the camera, microphone, location or any other device,
 /// or fill in forms with what it saw before.
 fn guarded(ctx: &mut WebContext) -> WebViewBuilder<'_> {
@@ -87,10 +103,15 @@ fn guarded(ctx: &mut WebContext) -> WebViewBuilder<'_> {
         .with_general_autofill_enabled(false)
 }
 
-/// Keep a page's links to other apps (`mailto:`, `ms-settings:` and the like) from opening them.
-fn no_other_apps(view: &WebView) {
+/// What `guarded` can't set before the page exists: links to other apps (`mailto:`, `ms-settings:`
+/// and the like) open nothing, and SmartScreen checks no address with Microsoft, as wry's browser
+/// flags also make sure.
+fn lock(view: &WebView) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use windows::core::Interface;
+    if let Ok(settings) = unsafe { view.webview().Settings() }.and_then(|s| s.cast::<ICoreWebView2Settings8>()) {
+        let _ = unsafe { settings.SetIsReputationCheckingRequired(false) };
+    }
     let handler = webview2_com::LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
         if let Some(args) = args {
             unsafe { args.SetCancel(true)? };
@@ -180,7 +201,11 @@ pub struct App {
     desktop: Option<Desktop>,
     screens: Vec<Screen>,
     panel: Option<(Window, WebView)>,
+    /// The browser profile of pages that may use the internet: websites, and wallpapers allowed it.
     ctx: WebContext,
+    /// The browser profile of every other page, with the `OFFLINE` flags. A profile's browser
+    /// keeps the flags of the page that started it, so the two can't share one.
+    offline: WebContext,
     web_dir: PathBuf,
     proxy: EventLoopProxy<Event>,
     pause_item: CheckMenuItem,
@@ -223,6 +248,7 @@ impl App {
             screens: Vec::new(),
             panel: None,
             ctx: WebContext::new(Some(data_dir.join("WebView2"))),
+            offline: offline_profile(data_dir.join("WebView2-offline")),
             web_dir,
             proxy,
             pause_item,
@@ -365,7 +391,8 @@ impl App {
                         Err(e) => problems.push(format!("{}: {e}", w.title)),
                     }
                 } else {
-                    s.view = self.wallpaper_view(&s.host, &w);
+                    let online = consent::online(&w, self.cfg.grants.get(&w.id), &s.files);
+                    s.view = self.wallpaper_view(&s.host, &w, online);
                     let cards = self.cards(s);
                     // Made after the page's window, so it shows above it.
                     s.layer = s.view.as_ref().and_then(|_| CardLayer::new(s.host.0)).map(|mut l| {
@@ -408,7 +435,12 @@ impl App {
         )
     }
 
-    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper) -> Option<WebView> {
+    /// A guarded page in the profile for pages that may, or may not, use the internet.
+    fn builder(&mut self, online: bool) -> WebViewBuilder<'_> {
+        if online { guarded(&mut self.ctx) } else { guarded(&mut self.offline).with_additional_browser_args(OFFLINE) }
+    }
+
+    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Option<WebView> {
         let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &page_settings(&self.cfg).to_string());
         let settings = Value::Object(self.cfg.values(w));
         let track = if w.feeds.music {
@@ -421,7 +453,8 @@ impl App {
              if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} }})"
         );
         let reach = reach(w);
-        let view = guarded(&mut self.ctx)
+        let view = self
+            .builder(online)
             .with_initialization_script_for_main_only(overlay, true)
             .with_initialization_script_for_main_only(apply_settings, true)
             .with_autoplay(true)
@@ -431,7 +464,7 @@ impl App {
             .with_navigation_handler(move |url| url.starts_with(&reach))
             .build(host)
             .ok()?;
-        no_other_apps(&view);
+        lock(&view);
         match w.kind {
             Kind::Web => map_hosts(&view, &[(&library::site(&w.id), &self.site_folder(w))]),
             Kind::Video | Kind::Image => map_hosts(
@@ -710,7 +743,8 @@ impl App {
         }
         let Ok(window) = builder.build(target) else { return };
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
-        let view = guarded(&mut self.ctx)
+        let view = self
+            .builder(false)
             .with_background_color((22, 24, 29, 255))
             .with_navigation_handler(|url| url == PANEL)
             // A file dropped on the panel is added to the library, instead of being opened in its place.
@@ -727,7 +761,7 @@ impl App {
             })
             .build(&window);
         if let Ok(view) = view {
-            no_other_apps(&view);
+            lock(&view);
             map_hosts(&view, &[("app.example", &self.web_dir.join("panel")), ("gw.example", &library::walls_dir())]);
             let _ = view.load_url(PANEL);
             self.panel = Some((window, view));
@@ -765,13 +799,17 @@ impl App {
         let _ = panel.evaluate_script(&format!("render({state})"));
     }
 
-    /// For each web wallpaper on show that asks for live data, what it asks for and what it has.
+    /// For each web wallpaper on show, what it may ask for (the internet, and the live data it asks
+    /// for) and what it has.
     fn permissions(&self) -> Map<String, Value> {
         let mut shown = Map::new();
         for s in &self.screens {
-            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper && consent::asks(w)) {
-                let has = consent::allowed(w, self.cfg.grants.get(&w.id), &s.files);
-                shown.insert(w.id.clone(), json!({ "asks": w.feeds, "has": has }));
+            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper && w.kind == Kind::Web) {
+                let grant = self.cfg.grants.get(&w.id);
+                let (mut asks, mut has) = (json!(w.feeds), json!(consent::allowed(w, grant, &s.files)));
+                asks["internet"] = true.into();
+                has["internet"] = consent::online(w, grant, &s.files).into();
+                shown.insert(w.id.clone(), json!({ "asks": asks, "has": has }));
             }
         }
         shown
@@ -816,7 +854,8 @@ impl App {
     /// over only to get some.
     pub fn decided(&mut self, id: String, files: String, allowed: Feeds) {
         self.asking.remove(&id);
-        self.cfg.grants.insert(id.clone(), Grant { files, allowed });
+        let internet = self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
+        self.cfg.grants.insert(id.clone(), Grant { files, allowed, internet });
         self.cfg.save();
         if allowed != Feeds::default() {
             self.restart(&id);
@@ -824,19 +863,22 @@ impl App {
         self.push_state();
     }
 
-    /// Turn one kind of live data on or off for a web wallpaper, from its switch in the panel.
+    /// Turn the internet or one kind of live data on or off for a web wallpaper, from its switch in
+    /// the panel.
     fn set_grant(&mut self, id: &str, key: &str, on: bool) {
         self.rescan();
-        let Some(w) = self.lib.iter().find(|w| w.id == id && consent::asks(w)) else { return };
+        let Some(w) = self.lib.iter().find(|w| w.id == id && w.kind == Kind::Web) else { return };
         let files = w.fingerprint();
-        let mut allowed = consent::allowed(w, self.cfg.grants.get(id), &files);
+        let grant = self.cfg.grants.get(id);
+        let (mut allowed, mut internet) = (consent::allowed(w, grant, &files), consent::online(w, grant, &files));
         match key {
+            "internet" => internet = on,
             "system" => allowed.system = on,
             "music" => allowed.music = on,
             "audio" => allowed.audio = on,
             _ => return,
         }
-        self.cfg.grants.insert(id.to_string(), Grant { files, allowed });
+        self.cfg.grants.insert(id.to_string(), Grant { files, allowed, internet });
         self.cfg.save();
         self.restart(id);
     }
@@ -941,7 +983,7 @@ impl App {
             problems.push(format!("Couldn't add {id}: {why}"));
         }
         for id in &added {
-            if let Some(w) = self.lib.iter().find(|w| &w.id == id).cloned() {
+            if let Some(w) = self.lib.iter().find(|w| &w.id == id && consent::asks(w)).cloned() {
                 let files = w.fingerprint();
                 if consent::undecided(&w, self.cfg.grants.get(id), &files) {
                     self.ask(&w, files);
