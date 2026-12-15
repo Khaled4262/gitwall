@@ -32,7 +32,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 
 1. Download `gitwall-<version>.zip` from [Releases](https://github.com/Khaled4262/gitwall/releases) and extract it.
 2. Run `gitwall.exe`. If Windows SmartScreen appears, click **More info**, then **Run anyway** (the app is not code-signed).
-3. The control panel opens. gitwall adds itself to the Start menu, and **More > Shortcut on the desktop** adds a desktop icon.
+3. The control panel opens. gitwall adds itself to the Start menu (again only if that shortcut is gone or opens another copy), and **More > Shortcut on the desktop** adds a desktop icon.
 
 To check that a zip was built by gitwall's own release workflow from the released code, run `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall` with the [GitHub CLI](https://cli.github.com).
 

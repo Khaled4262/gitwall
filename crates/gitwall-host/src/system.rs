@@ -1,6 +1,8 @@
 //! Process-level Windows helpers: one running copy, shortcuts, start with Windows, battery state,
 //! and whether anyone can see the desktop.
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
@@ -99,23 +101,44 @@ pub enum Place {
     Desktop,
 }
 
-/// Create (or refresh) a "gitwall" shortcut to this exe.
-pub fn create_shortcut(place: Place) -> windows::core::Result<()> {
+/// Where gitwall's shortcut in `place` goes.
+fn shortcut(place: Place) -> Option<PathBuf> {
     let id = match place {
         Place::StartMenu => FOLDERID_Programs,
         Place::Desktop => FOLDERID_Desktop,
     };
-    let dir = known_folder(&id).ok_or(windows::core::Error::from(E_FAIL))?;
-    let exe = std::env::current_exe().map_err(|_| windows::core::Error::from(E_FAIL))?;
+    Some(known_folder(&id)?.join("gitwall.lnk"))
+}
+
+/// Make sure `place` has a "gitwall" shortcut that opens this exe.
+pub fn create_shortcut(place: Place) -> windows::core::Result<()> {
+    let fail = || windows::core::Error::from(E_FAIL);
+    let exe = std::env::current_exe().map_err(|_| fail())?;
+    ensure_shortcut(&shortcut(place).ok_or_else(fail)?, &exe)
+}
+
+/// Write a shortcut at `path` that opens `exe`, unless one does already: rewriting it at every
+/// start would undo what the user changed in it, such as a key that opens it.
+fn ensure_shortcut(path: &Path, exe: &Path) -> windows::core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let file = link.cast::<IPersistFile>()?;
+        let path = HSTRING::from(path.as_os_str());
+        let mut target = [0u16; MAX_PATH as usize];
+        if file.Load(&path, STGM_READ).and_then(|()| link.GetPath(&mut target, std::ptr::null_mut(), 0)).is_ok() {
+            let end = target.iter().position(|&c| c == 0).unwrap_or(target.len());
+            if OsString::from_wide(&target[..end]).eq_ignore_ascii_case(exe) {
+                return Ok(());
+            }
+        }
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.SetPath(&HSTRING::from(exe.as_os_str()))?;
         if let Some(folder) = exe.parent() {
             link.SetWorkingDirectory(&HSTRING::from(folder.as_os_str()))?;
         }
         link.SetDescription(w!("Live wallpapers for Windows"))?;
-        link.cast::<IPersistFile>()?.Save(&HSTRING::from(dir.join("gitwall.lnk").as_os_str()), true)
+        link.cast::<IPersistFile>()?.Save(&path, true)
     }
 }
 
@@ -196,6 +219,23 @@ pub fn on_battery() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_is_written_only_when_missing_or_opening_another_program() {
+        let dir = std::env::temp_dir().join("gitwall-test-shortcut");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, one, two) = (dir.join("gitwall.lnk"), dir.join("one.exe"), dir.join("two.exe"));
+        let modified = || std::fs::metadata(&path).and_then(|m| m.modified()).unwrap();
+        ensure_shortcut(&path, &one).unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH;
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
+        ensure_shortcut(&path, &one).unwrap();
+        assert_eq!(modified(), old, "a shortcut that opens this program is kept as it is");
+        ensure_shortcut(&path, &two).unwrap();
+        assert_ne!(modified(), old, "one that opens another program is replaced");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_copy_that_does_not_quit_is_not_joined_by_a_second() {
