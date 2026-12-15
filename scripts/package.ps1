@@ -15,6 +15,23 @@ $env:CARGO_TARGET_DIR = 'target\package'
 try { cargo build --release; if ($LASTEXITCODE) { throw 'Build failed' } }
 finally { Remove-Item Env:RUSTFLAGS, Env:CARGO_TARGET_DIR }
 
+# The exe must have what .cargo\config.toml and build.rs ask for: the C runtime built in, Control
+# Flow Guard, shadow stacks, and its DLLs from System32.
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$dumpbin = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+    -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+if (-not $dumpbin) { throw 'dumpbin.exe not found: install the Visual Studio C++ build tools' }
+$exe = 'target\package\release\gitwall.exe'
+$imports = & $dumpbin /nologo /dependents $exe
+$headers = & $dumpbin /nologo /headers /loadconfig $exe
+$missing = @(
+    if ($imports -match 'vcruntime|msvcp|ucrtbase|api-ms-win-crt') { 'the C runtime built in' }
+    if (-not ($headers -match 'Control Flow Guard')) { 'Control Flow Guard' }
+    if (-not ($headers -match 'CET compatible')) { 'shadow stacks' }
+    if (-not ($headers -match ' 0800 Dependent Load Flag')) { 'DLLs from System32' }
+)
+if ($missing) { throw "gitwall.exe lacks $($missing -join ', ')" }
+
 $out = 'dist\gitwall'
 Remove-Item dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $out -ItemType Directory | Out-Null

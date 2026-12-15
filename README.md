@@ -87,7 +87,7 @@ sudo apt install mingw-w64 zip
 ./scripts/package.sh
 ```
 
-Both scripts build `dist/gitwall-<version>.zip` with `gitwall.exe`, an empty `calendar.json` and a short `README.txt`. The Linux build also needs `WebView2Loader.dll` next to the exe, so it adds that too. The version comes from `Cargo.toml`, and the scripts keep local folder paths out of the exe, so publish releases built with them.
+Both scripts build `dist/gitwall-<version>.zip` with `gitwall.exe`, an empty `calendar.json` and a short `README.txt`. The Linux build also needs `WebView2Loader.dll` next to the exe, so it adds that too, and it lacks the Windows build's hardening: the C runtime built in, Control Flow Guard, shadow stacks, and DLLs from System32 only, which `package.ps1` checks the exe for. The version comes from `Cargo.toml`, and the scripts keep local folder paths out of the exe, so publish releases built with them, preferably with `package.ps1`, as the release job does.
 
 ### Layout
 
