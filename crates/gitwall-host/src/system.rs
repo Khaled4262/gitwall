@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
@@ -22,6 +23,13 @@ pub enum Signal {
 
 const OPEN_EVENT: windows::core::PCWSTR = w!("gitwall-open");
 const QUIT_EVENT: windows::core::PCWSTR = w!("gitwall-quit");
+
+/// From now on, look for a DLL loaded by name in System32 only. Windows would look in the exe's own
+/// folder first, often Downloads, where a file of the same name would run inside gitwall. The DLLs
+/// the exe imports are kept to System32 by its `/DEPENDENTLOADFLAG` (see `build.rs`).
+pub fn load_dlls_from_windows_only() {
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
 
 /// Makes sure only one gitwall runs. Returns false if this copy should exit because the same
 /// version is already running (it has been asked to show its panel instead). If another version

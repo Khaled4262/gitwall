@@ -4,5 +4,8 @@ fn main() {
         // Shadow stacks: where the processor has them, Windows stops a function returning anywhere
         // but to its caller.
         println!("cargo:rustc-link-arg-bins=/CETCOMPAT");
+        // The DLLs the exe imports come from System32 (LOAD_LIBRARY_SEARCH_SYSTEM32), never from
+        // the exe's own folder.
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     }
 }

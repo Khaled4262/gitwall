@@ -28,6 +28,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEv
 const TICK: Duration = Duration::from_millis(1500);
 
 fn main() {
+    system::load_dlls_from_windows_only();
     let problem = match system::claim_single_instance() {
         Ok(true) => system::missing_requirement(),
         Ok(false) => return,
