@@ -9,6 +9,7 @@ mod config;
 mod desktop;
 mod feeds;
 mod input;
+mod layer;
 mod library;
 mod native;
 mod picture;

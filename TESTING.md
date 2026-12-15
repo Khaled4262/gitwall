@@ -53,7 +53,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 ## Panel
 
-- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check them on Fireflies too: gitwall draws its clock and calendar itself there.
+- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check the clock and calendar on Koi Pond, Fireflies and a picture: gitwall draws them itself over each kind.
 - [ ] **Change wallpaper** set to 15 min moves each display on to the next wallpaper after 15 minutes (websites are skipped), and the panel shows the new one.
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.

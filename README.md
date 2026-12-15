@@ -56,7 +56,7 @@ The calendar reads `calendar.json` next to the exe:
 ] }
 ```
 
-Times are local. An all-day event needs only its date.
+Times are local. An all-day event needs only its date. gitwall reads the file only while the calendar is on, and draws the clock and calendar itself over any wallpaper, so wallpapers and websites never see your events.
 
 Other sources, such as Google Calendar, can be added by implementing `calendar::Source`.
 

@@ -1,5 +1,6 @@
-//! The clock and calendar cards for wallpapers gitwall draws itself, painted with Direct2D into
-//! a picture once a minute. They match the ones `web/overlay.js` puts over web wallpapers.
+//! The clock and calendar cards, painted with Direct2D into a picture once a minute. gitwall
+//! draws the picture into shaders, scenes and still pictures, and over web pages in a window of
+//! its own (see `layer.rs`).
 use serde_json::Value;
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, TIME_NOSECONDS};
@@ -35,6 +36,19 @@ pub fn minute() -> Stamp {
 
 /// Paint the cards: (width, height, RGBA pixels, not premultiplied), or `None` if they are off.
 pub fn paint(cards: &Cards) -> windows::core::Result<Option<(u32, u32, Vec<u8>)>> {
+    let Some((w, h, mut px)) = paint_bgra(cards)? else { return Ok(None) };
+    // Premultiplied BGRA to straight RGBA.
+    for p in px.as_chunks_mut::<4>().0 {
+        let a = p[3] as u16;
+        let un = |c: u8| (c as u16 * 255).checked_div(a).map_or(0, |v| v.min(255) as u8);
+        let (b, g, r) = (un(p[0]), un(p[1]), un(p[2]));
+        p[..3].copy_from_slice(&[r, g, b]);
+    }
+    Ok(Some((w, h, px)))
+}
+
+/// Paint the cards: (width, height, premultiplied BGRA pixels), or `None` if they are off.
+pub fn paint_bgra(cards: &Cards) -> windows::core::Result<Option<(u32, u32, Vec<u8>)>> {
     if !cards.clock && !cards.calendar {
         return Ok(None);
     }
@@ -146,13 +160,6 @@ pub fn paint(cards: &Cards) -> windows::core::Result<Option<(u32, u32, Vec<u8>)>
         rt.EndDraw(None, None)?;
         let mut px = vec![0u8; (w * h * 4) as usize];
         bitmap.CopyPixels(std::ptr::null(), w * 4, &mut px)?;
-        // Premultiplied BGRA to straight RGBA.
-        for p in px.as_chunks_mut::<4>().0 {
-            let a = p[3] as u16;
-            let un = |c: u8| (c as u16 * 255).checked_div(a).map_or(0, |v| v.min(255) as u8);
-            let (b, g, r) = (un(p[0]), un(p[1]), un(p[2]));
-            p[..3].copy_from_slice(&[r, g, b]);
-        }
         Ok(Some((w, h, px)))
     }
 }
