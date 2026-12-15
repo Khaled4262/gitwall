@@ -1,9 +1,9 @@
 # Automatic part of TESTING.md: runs the release build from a fresh folder and checks that it
-# starts, fills every monitor, runs only once, passes the mouse on, pauses behind a maximized
-# window, plays every kind of wallpaper (shaders and scenes too), loads a crashed web wallpaper
-# again, feeds live system and music data, frees the graphics card while hidden, keeps its
-# settings and quits cleanly. While the screen is locked it checks that everything pauses
-# instead of what plays.
+# starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
+# on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
+# loads a crashed web wallpaper again, feeds live system and music data, frees the graphics card
+# while hidden, keeps its settings and quits cleanly. While the screen is locked it checks that
+# everything pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -139,6 +139,11 @@ try {
     $second = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
     Start-Sleep 3
     Check 'a second launch does not start a second copy' ($second.HasExited -and -not $app.HasExited)
+
+    # The panel's window shows only the panel, wherever a link or a script tries to take it.
+    [void](Invoke-Page panel.html "location.href = 'https://example.com/'; 1")
+    Start-Sleep 2
+    Check 'keeps the panel on its own page' ((Get-Pages panel.html) -and -not (Get-Pages example.com))
 
     if ([Win]::Locked()) {
         # No one can see the screen (it is locked, or the screen saver is on): every wallpaper
