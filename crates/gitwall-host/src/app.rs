@@ -1,6 +1,7 @@
 //! Application state: one wallpaper per monitor, the control panel and the settings that tie them together.
 use crate::clock::Cards;
 use crate::config::Config;
+use crate::consent::{self, Grant};
 use crate::desktop::{self, Desktop, Host, Monitor};
 use crate::feeds::{Feed, Wants};
 use crate::layer::CardLayer;
@@ -10,6 +11,7 @@ use crate::picture::Picture;
 use crate::{calendar, input, system};
 use gitwall_render::Setting;
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -38,6 +40,12 @@ pub enum Event {
     ViewFailed(isize),
     /// Files dropped on the control panel.
     Dropped(Vec<PathBuf>),
+    /// The user's answer to whether a wallpaper may have the live data it asks for (see `App::ask`).
+    Decided {
+        id: String,
+        files: String,
+        allowed: Feeds,
+    },
 }
 
 pub type Target = EventLoopWindowTarget<Event>;
@@ -152,11 +160,13 @@ pub struct App {
     never_pause: bool,
     /// When the wallpapers last changed by themselves (see `Config::rotate`).
     rotated: Instant,
+    /// Wallpapers whose question about live data is on screen, so each is asked once.
+    asking: HashSet<String>,
 }
 
 impl App {
     pub fn new(
-        cfg: Config,
+        mut cfg: Config,
         data_dir: &Path,
         web_dir: PathBuf,
         proxy: EventLoopProxy<Event>,
@@ -165,6 +175,9 @@ impl App {
     ) -> App {
         input::enable(cfg.mouse);
         let (lib, skipped) = library::scan();
+        if consent::approve_bundled(&mut cfg.grants, &lib) {
+            cfg.save();
+        }
         let events = if cfg.calendar { calendar::events() } else { Vec::new() };
         App {
             cfg,
@@ -184,6 +197,7 @@ impl App {
             gpu: None,
             never_pause: false,
             rotated: Instant::now(),
+            asking: HashSet::new(),
         }
     }
 
@@ -293,7 +307,8 @@ impl App {
             s.paused = false;
             s.wallpaper = want;
             s.feeds = Feeds::default();
-            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper).cloned() {
+            if let Some(mut w) = self.lib.iter().find(|w| w.id == s.wallpaper).cloned() {
+                w.feeds = self.permitted(&w);
                 if matches!(w.kind, Kind::Shader | Kind::Scene) {
                     match self.native_view(s, &w) {
                         Ok(n) => {
@@ -686,8 +701,88 @@ impl App {
             "paused": c.paused, "pauseOnCover": c.pause_on_cover, "pauseOnBattery": c.pause_on_battery,
             "autostart": system::autostart(), "fps": c.fps, "brightness": c.brightness,
             "icons": c.icons, "clock": c.clock, "calendar": c.calendar, "mouse": c.mouse, "rotate": c.rotate,
+            "permissions": self.permissions(),
         });
         let _ = panel.evaluate_script(&format!("render({state})"));
+    }
+
+    /// For each web wallpaper that asks for live data, what it asks for and what it has.
+    fn permissions(&self) -> Map<String, Value> {
+        let has = |w: &Wallpaper| consent::allowed(w, self.cfg.grants.get(&w.id), &w.files);
+        let asking = self.lib.iter().filter(|w| consent::asks(w));
+        asking.map(|w| (w.id.clone(), json!({ "asks": w.feeds, "has": has(w) }))).collect()
+    }
+
+    /// The live data `w` may have now. A web page gets none while the user hasn't decided for the
+    /// files it has now, and they are asked.
+    fn permitted(&mut self, w: &Wallpaper) -> Feeds {
+        let files = w.files_now();
+        if consent::undecided(w, self.cfg.grants.get(&w.id), &files) {
+            self.ask(w, files.clone());
+        }
+        consent::allowed(w, self.cfg.grants.get(&w.id), &files)
+    }
+
+    /// Ask whether `w` may have the live data it asks for, for the files it has now. The question
+    /// waits on a thread of its own, so the wallpapers play on; the answer comes as
+    /// `Event::Decided`.
+    fn ask(&mut self, w: &Wallpaper, files: String) {
+        if !self.asking.insert(w.id.clone()) {
+            return;
+        }
+        let text = format!(
+            "The wallpaper \"{}\" asks to see:\n\n{}\n\nAllow it? You can change this later under Wallpaper \
+             permissions in the gitwall panel.",
+            w.title,
+            consent::describe(w.feeds)
+        );
+        let (proxy, id, asks) = (self.proxy.clone(), w.id.clone(), w.feeds);
+        std::thread::spawn(move || {
+            let allow = "Allow".to_string();
+            let answer = rfd::MessageDialog::new()
+                .set_title("gitwall")
+                .set_description(text)
+                .set_buttons(rfd::MessageButtons::OkCancelCustom(allow.clone(), "Don't allow".into()))
+                .show();
+            let allowed = if answer == rfd::MessageDialogResult::Custom(allow) { asks } else { Feeds::default() };
+            let _ = proxy.send_event(Event::Decided { id, files, allowed });
+        });
+    }
+
+    /// Keep the user's answer to `ask`. A wallpaper waits for it without live data, so it starts
+    /// over only to get some.
+    pub fn decided(&mut self, id: String, files: String, allowed: Feeds) {
+        self.asking.remove(&id);
+        self.cfg.grants.insert(id.clone(), Grant { files, allowed });
+        self.cfg.save();
+        if allowed != Feeds::default() {
+            self.restart(&id);
+        }
+        self.push_state();
+    }
+
+    /// Turn one kind of live data on or off for a web wallpaper, from its switch in the panel.
+    fn set_grant(&mut self, id: &str, key: &str, on: bool) {
+        self.rescan();
+        let Some(w) = self.lib.iter().find(|w| w.id == id && consent::asks(w)) else { return };
+        let mut allowed = consent::allowed(w, self.cfg.grants.get(id), &w.files);
+        match key {
+            "system" => allowed.system = on,
+            "music" => allowed.music = on,
+            "audio" => allowed.audio = on,
+            _ => return,
+        }
+        self.cfg.grants.insert(id.to_string(), Grant { files: w.files.clone(), allowed });
+        self.cfg.save();
+        self.restart(id);
+    }
+
+    /// Start `id` over where it shows, with its files and permissions as they are now.
+    fn restart(&mut self, id: &str) {
+        for s in self.screens.iter_mut().filter(|s| s.wallpaper == id) {
+            s.unload();
+        }
+        self.load_wallpapers();
     }
 
     /// Messages from the control panel.
@@ -702,10 +797,7 @@ impl App {
                 let id = text("id");
                 self.cfg.props.remove(&id);
                 self.cfg.save();
-                for s in self.screens.iter_mut().filter(|s| s.wallpaper == id) {
-                    s.unload();
-                }
-                self.load_wallpapers();
+                self.restart(&id);
             }
             "add" => return self.add_files(),
             "addUrl" => {
@@ -718,6 +810,7 @@ impl App {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
             }
             "opt" => self.set_option(&text("key"), &m["value"]),
+            "grant" => self.set_grant(&text("id"), &text("key"), m["value"].as_bool().unwrap_or(false)),
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
             }
@@ -782,6 +875,15 @@ impl App {
         self.rescan();
         for (id, why) in self.skipped.iter().filter(|(id, _)| added.contains(id)) {
             problems.push(format!("Couldn't add {id}: {why}"));
+        }
+        for id in &added {
+            if let Some(w) = self.lib.iter().find(|w| &w.id == id).cloned()
+                && consent::undecided(&w, self.cfg.grants.get(id), &w.files)
+            {
+                self.ask(&w, w.files.clone());
+            }
+            // A wallpaper added again shows its new files.
+            self.restart(id);
         }
         if !problems.is_empty() {
             self.tell(&problems.join("\n\n"));

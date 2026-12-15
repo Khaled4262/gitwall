@@ -20,6 +20,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 
 - Plays WGSL shaders, scenes, HTML wallpapers, videos (`.mp4`, `.webm`), pictures (`.jpg`, `.png`, `.gif`, `.webp`) and websites
 - Music-reactive wallpapers: gitwall hears what your PC plays (it never uses the microphone)
+- Wallpapers you add get live data, such as the playing song, only after you allow it
 - Works with [Lively Wallpaper](https://github.com/rocksdanister/lively) `.zip` wallpapers, including their settings
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
 - Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction

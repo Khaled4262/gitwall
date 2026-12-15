@@ -1,4 +1,5 @@
 //! User settings, saved as `gitwall-settings.json` next to the exe so the folder is portable.
+use crate::consent::Grant;
 use crate::library::{Wallpaper, root};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -25,6 +26,8 @@ pub struct Config {
     pub mouse: bool,
     /// Minutes between changing each display to the next wallpaper; 0 keeps the same one.
     pub rotate: u32,
+    /// Wallpaper id -> the live data the user let it have (see `consent`).
+    pub grants: HashMap<String, Grant>,
 }
 
 impl Default for Config {
@@ -42,6 +45,7 @@ impl Default for Config {
             calendar: false,
             mouse: true,
             rotate: 0,
+            grants: HashMap::new(),
         }
     }
 }
@@ -99,6 +103,7 @@ mod tests {
                 "info": { "type": "label" }
             })),
             feeds: Default::default(),
+            files: String::new(),
         };
         let mut cfg = Config::default();
         cfg.props.insert("pond".into(), Map::from_iter([("fish".to_string(), Value::from(25))]));

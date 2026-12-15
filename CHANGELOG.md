@@ -30,3 +30,4 @@ The first release.
 - A scene shows only pictures from its own folder. One that names any other file doesn't load, and gitwall says why.
 - gitwall reads `calendar.json` only while the calendar is on, and draws the clock and calendar over web wallpapers in a window of its own instead of inside the page, so wallpapers and websites never see the events.
 - Websites get no live data and no mouse input, whatever their `LivelyInfo.json` asks for.
+- A web wallpaper gets live data (the PC's readings, the playing song, sound levels) only after the user allows it. gitwall asks when the wallpaper is added or first shown and again after any of its files change, and **Wallpaper permissions** in the panel has a switch for each. The built-in wallpapers come allowed what they ask for, and nothing can be added under a built-in wallpaper's name.

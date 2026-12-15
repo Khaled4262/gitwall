@@ -1,5 +1,6 @@
 //! The wallpaper library: the `wallpapers` folder next to the exe.
-use serde::Serialize;
+use crate::consent;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -43,12 +44,24 @@ pub struct Wallpaper {
     pub props: Option<Value>,
     #[serde(skip)]
     pub feeds: Feeds,
+    /// For a web page that asks for live data, the fingerprint of its files when the library was
+    /// read (see `consent`).
+    #[serde(skip)]
+    pub files: String,
+}
+
+impl Wallpaper {
+    /// The fingerprint of the wallpaper's files now, if it is a web page that asks for live data.
+    pub fn files_now(&self) -> String {
+        if consent::asks(self) { consent::fingerprint(&walls_dir().join(&self.id)) } else { String::new() }
+    }
 }
 
 /// Live data a wallpaper asks for with `Arguments` in `LivelyInfo.json`, as in Lively. A shader
 /// that calls `audio(...)` and a scene with a `music` layer get the audio levels without asking.
 /// Websites, videos and pictures get none.
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq)]
+#[serde(default)]
 pub struct Feeds {
     /// `--system-information`: CPU, GPU, memory and network use.
     pub system: bool,
@@ -224,6 +237,15 @@ pub fn bundled() -> Vec<String> {
     ids
 }
 
+/// The fingerprint of a built-in wallpaper's files as this version of gitwall writes them.
+pub fn shipped(id: &str) -> Option<String> {
+    let files: Vec<(String, &[u8])> = BUNDLED
+        .iter()
+        .filter_map(|(rel, bytes, _)| Some((rel.strip_prefix(id)?.strip_prefix('/')?.to_string(), *bytes)))
+        .collect();
+    (!files.is_empty()).then(|| consent::fingerprint_of(files))
+}
+
 pub fn install_bundled() {
     for (rel, bytes, replace) in BUNDLED {
         let path = walls_dir().join(rel);
@@ -263,7 +285,7 @@ fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
         .chain(THUMBNAILS.iter().copied())
         .find(|t| path.join(t).is_file())
         .map(|t| local(&format!("{name}/{t}")));
-    Ok(Some(Wallpaper {
+    let mut w = Wallpaper {
         id: name.to_string(),
         title: info["Title"].as_str().map_or_else(|| title_of(name), String::from),
         kind,
@@ -271,7 +293,10 @@ fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
         thumb,
         props: read_json(&path.join("LivelyProperties.json")),
         feeds: Feeds::new(info["Arguments"].as_str().unwrap_or_default(), kind, &walls_dir().join(&rel)),
-    }))
+        files: String::new(),
+    };
+    w.files = w.files_now();
+    Ok(Some(w))
 }
 
 fn from_file(name: &str) -> Result<Option<Wallpaper>, String> {
@@ -285,6 +310,7 @@ fn from_file(name: &str) -> Result<Option<Wallpaper>, String> {
         thumb,
         props: None,
         feeds: Feeds::new("", kind, &walls_dir().join(name)),
+        files: String::new(),
     }))
 }
 
@@ -308,17 +334,21 @@ pub fn scan() -> (Vec<Wallpaper>, Vec<(String, String)>) {
 /// Copy a picked file into the library; zips are unpacked into their own folder. Returns the id
 /// it gets there.
 pub fn import(src: &Path) -> std::io::Result<String> {
-    let dir = walls_dir();
-    let name = src.file_name().unwrap_or_default();
-    let id = if ext(&name.to_string_lossy()) == "zip" {
-        let id = src.file_stem().unwrap_or_default();
-        unpack(src, &dir.join(id))?;
-        id
+    let name = src.file_name().unwrap_or_default().to_string_lossy();
+    let zip = ext(&name) == "zip";
+    let id = if zip { src.file_stem().unwrap_or_default().to_string_lossy() } else { name.clone() };
+    // A built-in wallpaper comes allowed what it asks for, so nothing may take its place; `inside`
+    // refuses names Windows reads as another, such as `vinyl.`.
+    if bundled().iter().any(|b| id.eq_ignore_ascii_case(b)) {
+        return Err(std::io::Error::other("a built-in wallpaper has that name"));
+    }
+    let target = inside(&walls_dir(), &id).ok_or_else(|| std::io::Error::other("a wallpaper can't have that name"))?;
+    if zip {
+        unpack(src, &target)?;
     } else {
-        fs::copy(src, dir.join(name))?;
-        name
-    };
-    Ok(id.to_string_lossy().into_owned())
+        fs::copy(src, &target)?;
+    }
+    Ok(id.into_owned())
 }
 
 /// Unpack a zip into `target`, replacing an earlier copy. A zip that holds one top folder is
@@ -583,6 +613,13 @@ mod tests {
         let asks = "--system-information --system-nowplaying --audio";
         assert_eq!(Feeds::new(asks, Kind::Url, Path::new("")), Feeds::default());
         assert_eq!(Feeds::new(asks, Kind::Web, Path::new("")), Feeds { system: true, music: true, audio: true });
+    }
+
+    #[test]
+    fn nothing_replaces_a_built_in_wallpaper() {
+        for name in ["Vinyl.zip", "vinyl..zip", "vinyl .zip", "CON.zip"] {
+            assert!(import(Path::new(name)).is_err(), "{name}");
+        }
     }
 
     #[test]

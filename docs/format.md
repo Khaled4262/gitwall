@@ -30,7 +30,7 @@ A page can ask for live data with `Arguments` in `LivelyInfo.json`, as in Lively
 - `--system-nowplaying`: `window.livelyCurrentTrack(json)` is called when the song changes, with `Title`, `Artist`, `AlbumTitle`, `AlbumArtist` and `Thumbnail` (the cover, in base64), or `null` when nothing plays. gitwall also sends `IsPlaying`, which is false while the song is paused.
 - `--audio`: `window.livelyAudioListener(levels)` is called about 30 times a second while sound plays. `levels` has 128 numbers, from the lowest pitch to the highest, mostly between 0 (silent) and 1 (as loud as the PC can play). It comes from what goes to the speakers, never the microphone.
 
-gitwall only measures these while a showing wallpaper asks for them.
+gitwall asks the user before a page gets any of these, when the wallpaper is added or first shown, and again after any of its files change. The page runs without them until the user allows it. **Wallpaper permissions** in the panel has a switch for each, and the built-in wallpapers come allowed what they ask for. gitwall only measures these while a showing wallpaper has them.
 
 ## Shaders
 
