@@ -1,7 +1,7 @@
 {
   "AppVersion": "2.0.0.0",
   "Title": "Inside the Machine",
-  "Desc": "A living motherboard: spinning fans, RGB lighting and data racing between the parts, driven by how busy your own CPU, graphics card, memory and network are. Hover a part to see it; click to send a burst of data.",
+  "Desc": "A flagship PC's motherboard, alive: a 24-core CPU, 192 GB of DDR5, a PCIe 5.0 SSD and a 32 GB graphics card, with spinning fans, RGB lighting and data racing between the parts. It follows how busy your own CPU, graphics card, memory and network are. Hover a part to see it; click to send a burst of data.",
   "Author": "gitwall",
   "License": "MIT",
   "Contact": "",
