@@ -26,6 +26,12 @@ public static class Win {
   [DllImport("user32")] static extern bool SetProcessDPIAware();
   [DllImport("user32")] static extern IntPtr GetForegroundWindow();
   public static bool Locked() { return GetForegroundWindow() == IntPtr.Zero; }
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  // The class and title of the window in front, for a report of what is covering the wallpapers.
+  public static string Front() {
+    var h = GetForegroundWindow(); var t = new StringBuilder(128); GetWindowText(h, t, 128);
+    return Class(h) + " \"" + t + "\"";
+  }
   static string Class(IntPtr h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
   static List<IntPtr> Find(IntPtr parent, string cls) {
     var r = new List<IntPtr>(); Each f = (h, l) => { if (Class(h) == cls) r.Add(h); return true; };
@@ -201,6 +207,12 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
 [void]$f.ShowDialog()
 '@
         $form = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($form))
+        # Any maximized window of yours in front, such as a browser, pauses the wallpaper behind it
+        # too, and would come to the front again once the window below closes. Minimize them all,
+        # and the finally block below brings them back.
+        $shell = New-Object -ComObject Shell.Application
+        $shell.MinimizeAll()
+        Start-Sleep 2
         # Web wallpapers show their page window only while playing, so count those.
         [void](Test-Wallpaper 'koi-pond' panel.html '1')
         $showing = { @($hosts | Where-Object { [Win]::Showing($_) }).Count }
@@ -211,7 +223,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         Stop-Process -Id $cover.Id
         Start-Sleep 4
         $after = & $showing
-        Write-Host "      wallpapers showing: $before before, $during with the window, $after after"
+        Write-Host "      wallpapers showing: $before before, $during with the window, $after after; in front now: $([Win]::Front())"
         Check 'pauses behind a maximized window and resumes' ($during -lt $before -and $after -eq $before)
 
         # One wallpaper of each kind. The video is recorded on the spot by the panel's own browser.
@@ -261,9 +273,10 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'paused', value: false}); 1")
         Check 'stops drawing it while paused' ($frames[0] -gt 0 -and $frames[0] -eq $frames[1])
+        # The check looks at the top left corner of each wallpaper (see Frame), so the light moves there.
         $scene = "$dir\wallpapers\check-scene"
         New-Item $scene -ItemType Directory | Out-Null
-        Set-Content "$scene\scene.json" '{ "size": [1920, 1080], "layers": [ { "gradient": ["#040817", "#243659"], "x": 960, "y": 540, "width": 1920, "height": 1080 }, { "image": "glow", "x": 960, "y": 540, "width": 400, "height": 400, "blend": "add", "animate": { "x": [[0, 600], [4, 1300], [8, 600]] } } ] }'
+        Set-Content "$scene\scene.json" '{ "size": [1920, 1080], "layers": [ { "gradient": ["#040817", "#243659"], "x": 960, "y": 540, "width": 1920, "height": 1080 }, { "image": "glow", "x": 200, "y": 180, "width": 300, "height": 300, "blend": "add", "animate": { "x": [[0, 160], [4, 440], [8, 160]] } } ] }'
         [void](Test-Wallpaper 'check-scene' panel.html '1')
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         Check 'draws a scene wallpaper' ($frames[0] -gt 0 -and $frames[0] -ne $frames[1])
@@ -391,6 +404,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     $traces = (Test-Path $link) -or (Test-Path $desktopLink) -or (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall -or (Test-Path "$env:LOCALAPPDATA\gitwall")
     Check 'removes itself from the PC when asked' ($made -and $quit -and -not $traces)
 } finally {
+    if ($shell) { $shell.UndoMinimizeAll() }
     if (-not $app.HasExited) { [void](Stop-Gitwall $app) }
     if ($linkBackup) { [IO.File]::WriteAllBytes($link, $linkBackup) } else { Remove-Item $link -ErrorAction SilentlyContinue }
     if ($desktopBackup) { [IO.File]::WriteAllBytes($desktopLink, $desktopBackup) } else { Remove-Item $desktopLink -ErrorAction SilentlyContinue }
