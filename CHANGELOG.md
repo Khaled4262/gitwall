@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to gitwall are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+The first release.
+
+### Added
+
+- Seven built-in wallpapers: Koi Pond, Inside the Machine (your PC's own CPU, graphics, memory and network use), Vinyl (shows the song playing in any app), Aurora, Tide, Fireflies and Spectrum (follows the music your PC plays).
+- Shaders (WGSL) and scenes (`scene.json` with layers, keyframes, parallax and particles) drawn by gitwall with Direct3D 12, using a few percent of one CPU core.
+- Web pages, videos, pictures, websites and Lively Wallpaper `.zip` files as wallpapers, with their settings.
+- Music-reactive wallpapers from the sound the PC plays: Lively's `--audio`, `audio(band)` in shaders and `music` in scene layers.
+- A different wallpaper on each monitor, or a new one every 15 minutes, hour or day.
+- A control panel in the tray for the frame rate, brightness, desktop icons, clock, calendar and mouse interaction. Files dropped on it are added like **Add files**.
+- Pausing behind full-screen and maximized apps, on battery, while the screen is locked and over Remote Desktop. A shader or scene hidden for 30 seconds stops using the graphics card.
+- Web wallpapers that crash or stop responding load again by themselves.
+- Portable settings, saved next to `gitwall.exe`.
+- `--bench`, which measures the CPU, graphics card and memory each built-in wallpaper uses.
+- [The wallpaper formats](docs/format.md) and [a cookbook](docs/cookbook.md) for making wallpapers.
+
+### Security
+
+- The control panel takes orders only from its own page, and can't be sent to another one.
+- Websites are https only. **+ Website** adds nothing else, and gitwall leaves out a `.url` shortcut or `LivelyInfo.json` that points anywhere else, saying why.
+- The control panel and the media player run only their own scripts, and show pictures and videos only from the wallpapers folder.
+- Only the panel window can load the control panel's page. The media player that shows videos and pictures has a host of its own.
+- A wallpaper's `LivelyInfo.json` can name only files inside the wallpaper's own folder. gitwall leaves out one that names another file on the PC or a network share, and says why in `gitwall-log.txt` or when it is added.
+- A scene shows only pictures from its own folder. One that names any other file doesn't load, and gitwall says why.

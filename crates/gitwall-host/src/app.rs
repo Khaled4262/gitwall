@@ -18,11 +18,13 @@ use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::IconExtWindows;
 use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use tray_icon::menu::{CheckMenuItem, MenuId};
-use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
+use wry::{DragDropEvent, MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a shader or scene stays hidden before it frees the graphics card's memory.
 const SLEEP_AFTER: Duration = Duration::from_secs(30);
+/// The control panel: the only page gitwall takes orders from, and the only one its window shows.
+const PANEL: &str = "https://app.example/panel.html";
 
 /// Events delivered to the main loop.
 pub enum Event {
@@ -33,30 +35,35 @@ pub enum Event {
     Feed(Feed),
     /// The page on this wallpaper window crashed, hung, or lost its browser.
     ViewFailed(isize),
+    /// Files dropped on the control panel.
+    Dropped(Vec<PathBuf>),
 }
 
 pub type Target = EventLoopWindowTarget<Event>;
 
-/// Wallpapers are reached at https://gw.example/, our own pages at https://app.example/.
-/// Other origins may show these files but not read them, so a page from the web can't copy them.
-fn map_hosts(view: &WebView, web_dir: &Path) {
+/// Serve each folder at `https://<host>/`. Other origins may show these files but not read them,
+/// so a page from the web can't copy them.
+fn map_hosts(view: &WebView, hosts: &[(&str, &Path)]) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use windows::core::{HSTRING, Interface};
     let access = COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS;
-    unsafe {
-        if let Ok(view) = view.webview().cast::<ICoreWebView2_3>() {
-            let _ = view.SetVirtualHostNameToFolderMapping(
-                &HSTRING::from("gw.example"),
-                &HSTRING::from(library::walls_dir().as_os_str()),
-                access,
-            );
-            let _ = view.SetVirtualHostNameToFolderMapping(
-                &HSTRING::from("app.example"),
-                &HSTRING::from(web_dir.as_os_str()),
-                access,
-            );
+    if let Ok(view) = view.webview().cast::<ICoreWebView2_3>() {
+        for (host, folder) in hosts {
+            let _ = unsafe {
+                view.SetVirtualHostNameToFolderMapping(
+                    &HSTRING::from(*host),
+                    &HSTRING::from(folder.as_os_str()),
+                    access,
+                )
+            };
         }
     }
+}
+
+/// Whether a message came from the control panel's own page, and not from anything it was made to
+/// show instead.
+fn from_panel(uri: &str) -> bool {
+    uri == PANEL
 }
 
 /// Tell the main loop when the page's renderer or browser process exits or stops responding.
@@ -120,6 +127,8 @@ impl Screen {
 pub struct App {
     cfg: Config,
     lib: Vec<Wallpaper>,
+    /// Wallpapers in the library that can't be shown, by id, with the reason.
+    skipped: Vec<(String, String)>,
     desktop: Option<Desktop>,
     screens: Vec<Screen>,
     panel: Option<(Window, WebView)>,
@@ -150,9 +159,11 @@ impl App {
         wants: Arc<Wants>,
     ) -> App {
         input::enable(cfg.mouse);
+        let (lib, skipped) = library::scan();
         App {
             cfg,
-            lib: library::scan(),
+            lib,
+            skipped,
             desktop: None,
             screens: Vec::new(),
             panel: None,
@@ -248,6 +259,9 @@ impl App {
                 got.y,
                 s.host.dpi()
             );
+        }
+        for (id, why) in &self.skipped {
+            log += &format!("\nproblem: {id} is left out: {why}");
         }
         for p in problems {
             log += &format!("\nproblem: {p}");
@@ -348,7 +362,10 @@ impl App {
             .build(host)
             .ok()?;
         if w.kind != library::Kind::Url {
-            map_hosts(&view, &self.web_dir);
+            map_hosts(
+                &view,
+                &[("gw.example", &library::walls_dir()), ("player.example", &self.web_dir.join("player"))],
+            );
         }
         watch_failures(&view, host.0.0 as isize, self.proxy.clone());
         let _ = view.load_url(&w.url);
@@ -596,18 +613,37 @@ impl App {
             builder = builder.with_position(PhysicalPosition::new(x, y));
         }
         let Ok(window) = builder.build(target) else { return };
-        let proxy = self.proxy.clone();
+        let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
         let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_background_color((22, 24, 29, 255))
+            .with_navigation_handler(|url| url == PANEL)
+            // A file dropped on the panel is added to the library, instead of being opened in its place.
+            .with_drag_drop_handler(move |e| {
+                if let DragDropEvent::Drop { paths, .. } = e {
+                    let _ = drops.send_event(Event::Dropped(paths));
+                }
+                true
+            })
             .with_ipc_handler(move |r| {
-                let _ = proxy.send_event(Event::Ipc(r.into_body()));
+                if from_panel(&r.uri().to_string()) {
+                    let _ = messages.send_event(Event::Ipc(r.into_body()));
+                }
             })
             .build(&window);
         if let Ok(view) = view {
-            map_hosts(&view, &self.web_dir);
-            let _ = view.load_url("https://app.example/panel.html");
+            map_hosts(&view, &[("app.example", &self.web_dir.join("panel")), ("gw.example", &library::walls_dir())]);
+            let _ = view.load_url(PANEL);
             self.panel = Some((window, view));
         }
+    }
+
+    /// A message box in front of the panel, if it is open.
+    fn tell(&self, text: &str) {
+        let mut dialog = rfd::MessageDialog::new().set_title("gitwall").set_description(text);
+        if let Some((w, _)) = &self.panel {
+            dialog = dialog.set_parent(w);
+        }
+        dialog.show();
     }
 
     /// Send the current state to the control panel.
@@ -636,7 +672,7 @@ impl App {
         let m: Value = serde_json::from_str(msg).unwrap_or_default();
         let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
         match m["cmd"].as_str().unwrap_or_default() {
-            "ready" => self.lib = library::scan(),
+            "ready" => self.rescan(),
             "set" => self.set_wallpaper(&text("display"), &text("id")),
             "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], m["once"].as_bool().unwrap_or(false)),
             "reset" => {
@@ -648,10 +684,12 @@ impl App {
                 }
                 self.load_wallpapers();
             }
-            "add" => self.add_files(),
+            "add" => return self.add_files(),
             "addUrl" => {
-                library::add_url(&text("url"));
-                self.lib = library::scan();
+                if !library::add_url(&text("url")) {
+                    self.tell("gitwall adds only secure websites, whose address starts with https://.");
+                }
+                self.rescan();
             }
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
@@ -674,11 +712,7 @@ impl App {
         self.cfg.save();
         let problems = self.load_wallpapers();
         if !problems.is_empty() {
-            let mut dialog = rfd::MessageDialog::new().set_title("gitwall").set_description(problems.join("\n\n"));
-            if let Some((w, _)) = &self.panel {
-                dialog = dialog.set_parent(w);
-            }
-            dialog.show();
+            self.tell(&problems.join("\n\n"));
         }
     }
 
@@ -705,15 +739,36 @@ impl App {
         if let Some((w, _)) = &self.panel {
             dialog = dialog.set_parent(w);
         }
-        for file in dialog.pick_files().unwrap_or_default() {
-            if let Err(e) = library::import(&file) {
-                rfd::MessageDialog::new()
-                    .set_title("gitwall")
-                    .set_description(format!("Couldn't add {}: {e}", file.display()))
-                    .show();
+        self.import(&dialog.pick_files().unwrap_or_default());
+    }
+
+    /// Add files to the library, picked in the panel or dropped on it, and show them in the panel.
+    pub fn import(&mut self, files: &[PathBuf]) {
+        let (mut problems, mut added) = (Vec::new(), Vec::new());
+        for file in files {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            if !file.is_file() || !library::importable().contains(&library::ext(&name).as_str()) {
+                problems.push(format!("{name} isn't a kind of file gitwall can show."));
+            } else {
+                match library::import(file) {
+                    Ok(id) => added.push(id),
+                    Err(e) => problems.push(format!("Couldn't add {name}: {e}")),
+                }
             }
         }
-        self.lib = library::scan();
+        self.rescan();
+        for (id, why) in self.skipped.iter().filter(|(id, _)| added.contains(id)) {
+            problems.push(format!("Couldn't add {id}: {why}"));
+        }
+        if !problems.is_empty() {
+            self.tell(&problems.join("\n\n"));
+        }
+        self.push_state();
+    }
+
+    /// Read the library again, for wallpapers added or changed since.
+    fn rescan(&mut self) {
+        (self.lib, self.skipped) = library::scan();
     }
 
     pub fn set_option(&mut self, key: &str, value: &Value) {
@@ -757,7 +812,7 @@ impl App {
     }
 
     pub fn reload(&mut self) {
-        self.lib = library::scan();
+        self.rescan();
         self.build_screens();
         self.push_state();
     }
@@ -815,6 +870,22 @@ fn js_text(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_panel_page_gives_orders() {
+        assert!(from_panel("https://app.example/panel.html"));
+        for other in [
+            "https://app.example/panel.html?x",
+            "https://app.example/other.html",
+            "https://gw.example/panel.html",
+            "https://player.example/player.html?src=x",
+            "https://example.com/",
+            "file:///C:/panel.html",
+            "",
+        ] {
+            assert!(!from_panel(other), "{other}");
+        }
+    }
 
     #[test]
     fn rotation_goes_round() {

@@ -10,13 +10,15 @@ A wallpaper is a file or a folder inside `wallpapers/`:
 | Scene | a folder with `scene.json` and its pictures |
 | Web page | a folder with `index.html` |
 | Video or picture | the file itself. gitwall shows JPEG, PNG and BMP pictures itself; GIF, WebP and AVIF go through a page so that they can move |
-| Website | a Windows `.url` shortcut (or use **+ Website** in the panel) |
+| Website | a Windows `.url` shortcut to an `https://` address (or use **+ Website** in the panel) |
 
 A folder can also include:
 
 - `LivelyInfo.json` with `Title`, `FileName` and `Thumbnail`
 - `LivelyProperties.json`, which describes settings (`slider`, `checkbox`, `dropdown`, `color`, `textbox`, `button`) that the panel shows
 - `preview.jpg`, used as the thumbnail
+
+`FileName`, `Thumbnail` and `Preview` name files inside the wallpaper's own folder, such as `index.html` or `images/preview.png`, and `FileName` can instead be a website's `https://` address. gitwall leaves out a wallpaper that names anything else, such as `../other/index.html`, a drive, a network share or an `http://` address, and `gitwall-log.txt` says why.
 
 When a setting changes, gitwall calls `window.livelyPropertyListener(name, value)` in the page. It also calls it once on load for every setting. Mouse moves and left clicks on the desktop reach the page as normal pointer events.
 
@@ -69,4 +71,4 @@ A scene stacks pictures in layers, moves them with keyframes, shifts them as the
 - `animate` gives keyframes for `x`, `y`, `scale`, `rotation` and `opacity` as `[seconds, value]` pairs. They ease between keys and repeat after the last one.
 - An emitter needs `image`, `rate` (per second), `life` and `size` (each a `[min, max]` range) and `area` (`[x, y, width, height]`). It can also have `max`, `direction` (degrees, 0 is right and 90 is down), `speed`, `spin`, `gravity`, `wander` (random drifting), `pulse` (twinkles per second), `fade` (seconds), `avoid` (pixels around the mouse that particles keep clear of) and `color`.
 - `music` makes a layer follow the sound the PC plays, such as `"music": { "bands": [0, 24], "scale": 0.3, "opacity": 1 }`. `bands` picks which of the 128 levels to follow (the loudest counts; the default, 0 to 24, is the bass). At full volume the layer or its particles grow by `scale` (0.3 is 30% bigger) and get brighter by `opacity` (1 is twice as bright), and an emitter adds `rate` more particles per second. Quiet music does a little of each.
-- Colours are `"#rrggbb"` or `"#rrggbbaa"`. Pictures can be PNG, JPEG or any other format Windows reads.
+- Colours are `"#rrggbb"` or `"#rrggbbaa"`. Pictures can be PNG, JPEG or any other format Windows reads, and are files in the scene's own folder, such as `hills.png` or `art/hills.png`.

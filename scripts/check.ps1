@@ -1,8 +1,9 @@
 # Automatic part of TESTING.md: runs the release build from a fresh folder and checks that it
-# starts, fills every monitor, runs only once, passes the mouse on, pauses behind a maximized
-# window, plays every kind of wallpaper (shaders and scenes too), feeds live system and music
-# data, frees the graphics card while hidden, keeps its settings and quits cleanly. While the
-# screen is locked it checks that everything pauses instead of what plays.
+# starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
+# on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
+# loads a crashed web wallpaper again, feeds live system and music data, frees the graphics card
+# while hidden, keeps its settings and quits cleanly. While the screen is locked it checks that
+# everything pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -53,10 +54,14 @@ function Check($name, $ok) {
     if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name" -ForegroundColor Red; $script:failed++ }
 }
 
-# Runs JavaScript in the first page whose address contains $page, through the WebView's
-# debugging port, and returns the result.
+# The pages whose address contains $page, from the WebView's debugging port.
+function Get-Pages($page) {
+    (Invoke-RestMethod http://127.0.0.1:9229/json) | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" }
+}
+
+# Runs JavaScript in the first page whose address contains $page and returns the result.
 function Invoke-Page($page, $js) {
-    $target = (Invoke-RestMethod http://127.0.0.1:9229/json) | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" } | Select-Object -First 1
+    $target = Get-Pages $page | Select-Object -First 1
     if (-not $target) { return $null }
     $none = [Threading.CancellationToken]::None
     $ws = New-Object Net.WebSockets.ClientWebSocket
@@ -72,6 +77,17 @@ function Invoke-Page($page, $js) {
     } until ($part.EndOfMessage)
     $ws.Dispose()
     ([Text.Encoding]::UTF8.GetString($reply.ToArray()) | ConvertFrom-Json).result.result.value
+}
+
+# Crashes a page's renderer process, as a fault in the browser or the graphics driver might.
+function Stop-Page($target) {
+    $none = [Threading.CancellationToken]::None
+    $ws = New-Object Net.WebSockets.ClientWebSocket
+    $ws.ConnectAsync([Uri]$target.webSocketDebuggerUrl, $none).Wait()
+    $bytes = [Text.Encoding]::UTF8.GetBytes('{"id": 1, "method": "Page.crash"}')
+    $ws.SendAsync([ArraySegment[byte]]$bytes, 'Text', $true, $none).Wait()
+    Start-Sleep 1
+    $ws.Dispose()
 }
 
 # Shows wallpaper $id on every display, then runs $js in it.
@@ -123,6 +139,11 @@ try {
     $second = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
     Start-Sleep 3
     Check 'a second launch does not start a second copy' ($second.HasExited -and -not $app.HasExited)
+
+    # The panel's window shows only the panel, wherever a link or a script tries to take it.
+    [void](Invoke-Page panel.html "location.href = 'https://example.com/'; 1")
+    Start-Sleep 2
+    Check 'keeps the panel on its own page' ((Get-Pages panel.html) -and -not (Get-Pages example.com))
 
     if ([Win]::Locked()) {
         # No one can see the screen (it is locked, or the screen saver is on): every wallpaper
@@ -178,6 +199,11 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         [void](Test-Wallpaper 'check #1 picture.jpg' panel.html '1')
         Check 'shows a picture' ([Win]::Frame() -gt 0)
         Check 'plays a web wallpaper' ((Test-Wallpaper 'koi-pond' koi-pond "document.querySelector('canvas').width") -gt 0)
+        # gitwall loads a page that crashed again by itself: a new page takes its place.
+        $before = @(Get-Pages koi-pond)
+        if ($before) { Stop-Page $before[0]; Start-Sleep 5 }
+        $after = @(Get-Pages koi-pond)
+        Check 'loads a web wallpaper again after its page crashes' ($before -and $after.Count -eq $before.Count -and $after.id -notcontains $before[0].id)
 
         # Shader and scene wallpapers, drawn by gitwall itself: they should move, and stand still
         # while paused.

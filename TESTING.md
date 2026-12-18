@@ -1,6 +1,6 @@
 # Testing
 
-`cargo test` checks the plain logic: wallpaper file types and addresses, importing zips, settings, mouse scaling, screen rectangles, live readings, scene files (layers, keyframes, parallax and particles), shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
+`cargo test` checks the plain logic: wallpaper file types and addresses, file names that would leave a wallpaper's folder, importing zips, settings, mouse scaling, screen rectangles, live readings, scene files (layers, keyframes, parallax and particles), shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
 
 Before each release, quit gitwall and any other wallpaper app (such as Lively Wallpaper), minimize or restore any maximized windows (gitwall pauses the wallpaper behind them, which the checks would take for a fault), then run:
 
@@ -9,7 +9,7 @@ cargo build --release
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ```
 
-It runs the build from a fresh folder for about two minutes and checks that it starts, fills every monitor exactly, runs only once, passes the mouse on, pauses behind a maximized window, plays a video, a picture, a web wallpaper, a shader, a scene and a website, checks that a paused shader stops drawing, sends live system readings and the playing song to the wallpapers that ask for them (with a silent test song), frees the graphics card behind a maximized window and draws again after, keeps its settings after a restart and quits cleanly. The website check needs internet. Run it while signed in: with the screen locked or the screen saver on, gitwall pauses everything, so the script checks that instead and skips what plays. It puts the Start menu shortcut back as it was.
+It runs the build from a fresh folder for about two minutes and checks that it starts, fills every monitor exactly, runs only once, keeps the panel on its own page, passes the mouse on, pauses behind a maximized window, plays a video, a picture, a web wallpaper, a shader, a scene and a website, loads a web wallpaper again after its page crashes, checks that a paused shader stops drawing, sends live system readings and the playing song to the wallpapers that ask for them (with a silent test song), frees the graphics card behind a maximized window and draws again after, keeps its settings after a restart and quits cleanly. The website check needs internet. Run it while signed in: with the screen locked or the screen saver on, gitwall pauses everything, so the script checks that instead and skips what plays. It puts the Start menu shortcut back as it was.
 
 Then measure the built-in wallpapers, on mains power and with nothing else busy:
 
@@ -58,7 +58,8 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.
 - [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
-- [ ] **+ Website**: the address box opens and adds the site to the list.
+- [ ] Drag a picture from File Explorer onto the panel. It shows in the list. A `.txt` file dropped the same way gets a message instead.
+- [ ] **+ Website**: the address box opens and adds the site to the list. An `http://` address gets a message instead.
 - [ ] Calendar: put an all-day event for today in `calendar.json`. It shows as "Today" on today's date.
 - [ ] **Start with Windows**: sign out and back in. gitwall starts without opening the panel.
 - [ ] **Shortcut on the desktop** adds a working icon.
