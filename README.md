@@ -23,7 +23,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 - Wallpapers run offline, and a wallpaper you add gets the internet or live data, such as the playing song, only once you allow it
 - Works with [Lively Wallpaper](https://github.com/rocksdanister/lively) `.zip` wallpapers, including their settings
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
-- Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction
+- Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction. It follows Windows' light or dark mode, works by keyboard, and stays still when Windows' animation effects are off
 - Pauses behind full-screen or maximized apps, on battery, while the screen is locked and over Remote Desktop, and frees memory while paused
 - Reloads a web wallpaper by itself if its page crashes or stops responding, and leaves out a wallpaper that keeps crashing until you choose it again
 - Portable: settings are saved next to the exe, so you can copy the folder to another PC
@@ -46,7 +46,7 @@ gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 alrea
 
 ## Uninstall
 
-In the panel, open **More** and click **Remove gitwall from this PC**. gitwall puts your Windows wallpaper back and quits, and removes its Start menu and desktop shortcuts, its start with Windows, and its data in `%LOCALAPPDATA%\gitwall`: its pages, the browser profiles its wallpapers ran in, and the names of wallpapers it was loading. Then delete the gitwall folder, which holds `gitwall.exe`, your settings and the wallpapers you added. gitwall writes nowhere else.
+In the panel, open **More** and press and hold **Hold to remove** until it fills. gitwall puts your Windows wallpaper back and quits, and removes its Start menu and desktop shortcuts, its start with Windows, and its data in `%LOCALAPPDATA%\gitwall`: its pages, the browser profiles its wallpapers ran in, and the names of wallpapers it was loading. Then delete the gitwall folder, which holds `gitwall.exe`, your settings and the wallpapers you added. gitwall writes nowhere else.
 
 ## Making wallpapers
 

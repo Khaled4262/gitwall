@@ -51,7 +51,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] A full-screen video or game pauses the wallpaper behind it, Aurora, Spectrum and Fireflies included (their graphics card use in Task Manager drops to zero).
 - [ ] On a laptop, unplug the charger. The wallpaper pauses.
-- [ ] Tray icon > **Pause** and the panel's **Paused** switch stay in step.
+- [ ] Tray icon > **Pause** and the panel's **Pause** button stay in step: while paused, the button reads **Resume**.
 
 ## Panel
 
@@ -63,7 +63,8 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 - [ ] **Internet**: add a web wallpaper that loads something from the internet, such as a weather or news wallpaper. It shows nothing from the internet until you turn on **The internet** under **Wallpaper permissions**, and after you edit one of its files the switch is off again.
 - [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
 - [ ] Drag a picture from File Explorer onto the panel. It shows in the list. A `.txt` file dropped the same way gets a message instead.
-- [ ] **+ Website**: the address box opens and adds the site to the list. An `http://` address gets a message instead.
+- [ ] **+ Website**: the address box opens and adds the site to the list on Enter, and Esc closes it. An `http://` address gets a message instead.
+- [ ] The panel follows Windows' light and dark mode (Settings > Personalization > Colors), and fits when made 320 px wide. With Settings > Accessibility > Visual effects > **Animation effects** off, nothing in it moves. Tab reaches every control, and Enter or Space works each one.
 - [ ] Calendar: put an all-day event for today in `calendar.json`. It shows as "Today" on today's date.
 - [ ] **Start with Windows**: sign out and back in. gitwall starts without opening the panel.
 - [ ] **Shortcut on the desktop** adds a working icon.
@@ -74,7 +75,7 @@ The unit tests and the app check cover what a script can reach of [SECURITY.md](
 
 - [ ] `scripts\package.ps1` stops in a checkout with uncommitted changes. In a clean one, it finishes only if `gitwall.exe` has the C runtime built in, Control Flow Guard, shadow stacks and DLLs from System32 only.
 - [ ] Copy any DLL into the gitwall folder twice, as `dwmapi.dll` and as `dxcompiler.dll`, then start gitwall. It runs as usual, and in PowerShell `(Get-Process gitwall).Modules.FileName` lists neither copy.
-- [ ] **More > Remove gitwall from this PC**. gitwall quits, and nothing of it is left in the Start menu, on the desktop, in Task Manager's **Startup apps** or in `%LOCALAPPDATA%`. The gitwall folder is as it was.
+- [ ] **More > Hold to remove**: a click does nothing, and holding it (or Enter) for under a second does nothing. Held to the end, gitwall quits, and nothing of it is left in the Start menu, on the desktop, in Task Manager's **Startup apps** or in `%LOCALAPPDATA%`. The gitwall folder is as it was.
 - [ ] Download the zip from the draft release. `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall` passes, and `Get-FileHash` gives the SHA-256 in the release notes.
 - [ ] With the commit hooks on (see [CONTRIBUTING.md](CONTRIBUTING.md)), a commit that adds a file with your email address in it is stopped.
 
