@@ -6,19 +6,28 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ### Added
 
-- **Quit gitwall** in the control panel, which also makes sure gitwall ends if a browser process won't stop.
-- A theme choice under **More > Theme**: Auto (follows Windows), Dark or Light. The panel's colors are three colors a theme: charcoal, violet and lime when dark, cloud white, magenta and pink when light.
+- **Hold to quit** in the control panel, which keeps your desktop shortcut, closes gitwall, and also makes sure it ends if a browser process won't stop. Hold **Delete gitwall from this PC** to remove it for good.
+- **Ctrl K** opens a command box that runs everything in the panel from the keyboard.
+- A theme button and a pause button of icons that fold into each other, at the top of the panel. The panel's colors are black (#0F1115), white (#FAFAFA) and blue (#2563EB).
+- A color picker for Inside the Machine's lights.
+- Vinyl's knob sets the PC's volume, once you allow **Your PC's volume** (a new permission, asked like the others). Pages ask for it with `--volume`.
+- A light and a dark theme that follow Windows until you press the theme button.
 - The frame rate is a slider with marks at 30, 60, 120 and Max, and its dot clings to them. Brightness is a slider of the same kind.
 - Switches can be dragged as well as clicked, and settle with a small bounce. The panel's page stretches a little past its ends and springs back.
 
 ### Changed
 
+- **Wallpaper permissions** moved into **More**, and **Screen** into **Wallpaper settings**. **Change wallpaper** offers Off, 1 hour, 3 hours and 24 hours. The dotted background is gone.
+- **Remove gitwall from this PC** is now **Delete gitwall from this PC**.
+- Inside the Machine's lights are a color picker (or a rainbow), and its settings for frame rate, live readings, data activity and fan speed are gone: the one frame-rate slider at the top of the panel covers every wallpaper.
 - **Display 1**, **Display 2** and so on in the panel show the wallpaper on that display alone, and **All displays** shows it on all of them.
 - Inside the Machine shows a flagship build: a 24-core CPU, 192 GB of DDR5, a PCIe 5.0 SSD under a heatsink and a 32 GB graphics card.
 
 ### Removed
 
-- The Aurora, Fireflies and Spectrum wallpapers. gitwall deletes their folders from `wallpapers/` at its next start, unless you changed them. Shaders and scenes still work: Tide is the built-in shader, and the cookbook has recipes.
+- The Aurora, Fireflies, Spectrum and Tide wallpapers. gitwall deletes their folders from `wallpapers/` at its next start, unless you changed them. Shaders and scenes still work, and the cookbook has recipes.
+- **+ Website** in the panel. A `.url` shortcut in `wallpapers/` still adds a website.
+- The panel's separate frame-rate setting for Koi Pond.
 
 ## [0.1.0] - 2026-12-14
 

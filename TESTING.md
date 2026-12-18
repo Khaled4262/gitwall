@@ -25,7 +25,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] Run `gitwall.exe`. The panel opens, and Koi Pond plays behind the desktop icons.
 - [ ] The desktop icons stay visible and clickable on top of the wallpaper.
-- [ ] Tray icon > **Quit**, and the panel's **Quit gitwall** button. The normal Windows wallpaper comes back, with no frozen frame left, and `gitwall.exe` is gone from Task Manager within 5 seconds.
+- [ ] Tray icon > **Quit**, and the panel's **Hold to quit** button (held for a second). The normal Windows wallpaper comes back, with no frozen frame left, and `gitwall.exe` is gone from Task Manager within 5 seconds.
 
 ## Displays
 
@@ -39,7 +39,6 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] Koi Pond: the fish swim away from the mouse, and double-clicking a lily pad flips it.
 - [ ] Inside the Machine: hovering over the CPU shows your processor's name and how busy it is.
-- [ ] Tide: the colours part around the mouse.
 - [ ] Turn off **Wallpaper reacts to the mouse**. The wallpaper stops reacting, and desktop icons still work.
 
 ## Live data
@@ -49,23 +48,25 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 ## Pausing
 
-- [ ] A full-screen video or game pauses the wallpaper behind it, Tide included (their graphics card use in Task Manager drops to zero).
+- [ ] A full-screen video or game pauses the wallpaper behind it, a shader included (its graphics card use in Task Manager drops to zero).
 - [ ] On a laptop, unplug the charger. The wallpaper pauses.
 - [ ] Tray icon > **Pause** and the panel's **Pause** button stay in step: while paused, the button reads **Resume**.
 
 ## Panel
 
 - [ ] The frame-rate slider's dot clings to 30, 60, 120 and Max, and the readout above it follows. Switches can be dragged and tapped, and the page bounces at its top and bottom when scrolled past the end with the mouse wheel.
-- [ ] **More > Theme**: Dark, Light and Auto change the panel at once.
-- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check the clock and calendar on Koi Pond, Tide and a picture: gitwall draws them itself over each kind.
-- [ ] **Change wallpaper** set to 15 min moves each display on to the next wallpaper after 15 minutes (websites are skipped), and the panel shows the new one.
+- [ ] The sun/moon button beside pause switches the panel between dark and light at once, and the pause button folds its two bars into a triangle and back as you click it.
+- [ ] **Ctrl K** opens the command box: typing narrows the list, the arrows move, Enter runs a command and Esc closes it. Try pause, the theme, a wallpaper, a frame rate and **Quit gitwall**. Nothing in it deletes gitwall.
+- [ ] Vinyl, with **Your PC's volume** allowed under **More**: dragging the knob up and down changes Windows' volume, and the readout follows.
+- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check the clock and calendar on Koi Pond, a shader and a picture: gitwall draws them itself over each kind.
+- [ ] **Change wallpaper** set to 1 hour moves each display on to the next wallpaper after an hour (websites are skipped), and the panel shows the new one.
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.
 - [ ] **Add files**: add a Lively `.zip` whose `LivelyInfo.json` has `"Arguments": "--system-information"`. gitwall asks whether it may see how busy the PC is, with **Don't allow** as the default: after pressing Enter its readings stay empty. Turn it on under **Wallpaper permissions** and they show. Edit a file in its folder and choose it again: gitwall asks again.
 - [ ] **Internet**: add a web wallpaper that loads something from the internet, such as a weather or news wallpaper. It shows nothing from the internet until you turn on **The internet** under **Wallpaper permissions**, and after you edit one of its files the switch is off again.
 - [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
 - [ ] Drag a picture from File Explorer onto the panel. It shows in the list. A `.txt` file dropped the same way gets a message instead.
-- [ ] **+ Website**: the address box opens and adds the site to the list on Enter, and Esc closes it. An `http://` address gets a message instead.
+- [ ] A `.url` shortcut to an `https://` address, put in `wallpapers/`, shows in the list and opens the site.
 - [ ] The panel follows Windows' light and dark mode (Settings > Personalization > Colors), and fits when made 320 px wide. With Settings > Accessibility > Visual effects > **Animation effects** off, nothing in it moves. Tab reaches every control, and Enter or Space works each one.
 - [ ] Calendar: put an all-day event for today in `calendar.json`. It shows as "Today" on today's date.
 - [ ] **Start with Windows**: sign out and back in. gitwall starts without opening the panel.
@@ -77,7 +78,7 @@ The unit tests and the app check cover what a script can reach of [SECURITY.md](
 
 - [ ] `scripts\package.ps1` stops in a checkout with uncommitted changes. In a clean one, it finishes only if `gitwall.exe` has the C runtime built in, Control Flow Guard, shadow stacks and DLLs from System32 only.
 - [ ] Copy any DLL into the gitwall folder twice, as `dwmapi.dll` and as `dxcompiler.dll`, then start gitwall. It runs as usual, and in PowerShell `(Get-Process gitwall).Modules.FileName` lists neither copy.
-- [ ] **More > Hold to remove**: a click does nothing, and holding it (or Enter) for under a second does nothing. Held to the end, gitwall quits, and nothing of it is left in the Start menu, on the desktop, in Task Manager's **Startup apps** or in `%LOCALAPPDATA%`. The gitwall folder is as it was.
+- [ ] **More > Hold to delete**: a click does nothing, and holding it (or Enter) for under a second does nothing. Held to the end, gitwall quits, and nothing of it is left in the Start menu, on the desktop, in Task Manager's **Startup apps** or in `%LOCALAPPDATA%`. The gitwall folder is as it was.
 - [ ] Download the zip from the draft release. `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall` passes, and `Get-FileHash` gives the SHA-256 in the release notes.
 - [ ] With the commit hooks on (see [CONTRIBUTING.md](CONTRIBUTING.md)), a commit that adds a file with your email address in it is stopped.
 
