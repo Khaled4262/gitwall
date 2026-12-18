@@ -3,6 +3,7 @@ use crate::clock::Cards;
 use crate::config::Config;
 use crate::desktop::{self, Desktop, Host, Monitor};
 use crate::feeds::{Feed, Wants};
+use crate::layer::CardLayer;
 use crate::library::{self, Feeds, Kind, Wallpaper};
 use crate::native::{self, Native, Painting};
 use crate::picture::Picture;
@@ -99,6 +100,8 @@ struct Screen {
     view: Option<WebView>,
     native: Option<Native>,
     picture: Option<Picture>,
+    /// The clock and calendar over a page.
+    layer: Option<CardLayer>,
     host: Host,
     wallpaper: String,
     paused: bool,
@@ -118,6 +121,7 @@ impl Screen {
     }
 
     fn unload(&mut self) {
+        self.layer = None;
         self.view = None;
         self.native = None;
         self.picture = None;
@@ -136,6 +140,7 @@ pub struct App {
     web_dir: PathBuf,
     proxy: EventLoopProxy<Event>,
     pause_item: CheckMenuItem,
+    /// The calendar's events, read only while the calendar is on.
     events: Vec<Value>,
     ticks: u32,
     wants: Arc<Wants>,
@@ -160,6 +165,7 @@ impl App {
     ) -> App {
         input::enable(cfg.mouse);
         let (lib, skipped) = library::scan();
+        let events = if cfg.calendar { calendar::events() } else { Vec::new() };
         App {
             cfg,
             lib,
@@ -171,7 +177,7 @@ impl App {
             web_dir,
             proxy,
             pause_item,
-            events: calendar::events(),
+            events,
             ticks: 0,
             wants,
             track: Value::Null,
@@ -226,6 +232,7 @@ impl App {
                 view: None,
                 native: None,
                 picture: None,
+                layer: None,
                 host,
                 wallpaper: String::new(),
                 paused: false,
@@ -305,7 +312,13 @@ impl App {
                         Err(e) => problems.push(format!("{}: {e}", w.title)),
                     }
                 } else {
-                    s.view = self.wallpaper_view(&s.host, &w, s.monitor.primary);
+                    s.view = self.wallpaper_view(&s.host, &w);
+                    let cards = self.cards(s);
+                    // Made after the page's window, so it shows above it.
+                    s.layer = s.view.as_ref().and_then(|_| CardLayer::new(s.host.0)).map(|mut l| {
+                        l.set(cards);
+                        l
+                    });
                 }
                 s.feeds = w.feeds;
             }
@@ -342,8 +355,8 @@ impl App {
         )
     }
 
-    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, primary: bool) -> Option<WebView> {
-        let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &self.overlay(primary).to_string());
+    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper) -> Option<WebView> {
+        let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &page_settings(&self.cfg).to_string());
         let settings = Value::Object(self.cfg.values(w));
         let track = if w.feeds.music {
             format!("window.livelyCurrentTrack && livelyCurrentTrack({});", js_text(&self.track))
@@ -378,14 +391,7 @@ impl App {
         input::set_targets(&targets);
     }
 
-    /// Settings for the frame-rate cap, brightness, clock and calendar layer.
-    fn overlay(&self, primary: bool) -> Value {
-        let c = &self.cfg;
-        json!({ "fps": c.fps, "brightness": c.brightness, "clock": c.clock, "calendar": c.calendar,
-                "events": self.events, "primary": primary })
-    }
-
-    /// The clock and calendar for a wallpaper gitwall draws itself: on the main display only.
+    /// The clock and calendar over a wallpaper: on the main display only.
     fn cards(&self, s: &Screen) -> Option<Cards> {
         let c = &self.cfg;
         (s.monitor.primary && (c.clock || c.calendar)).then(|| Cards {
@@ -397,9 +403,10 @@ impl App {
     }
 
     fn push_overlay(&mut self) {
+        let settings = page_settings(&self.cfg);
         for s in &self.screens {
             if let Some(v) = &s.view {
-                let _ = v.evaluate_script(&format!("window.__gw && __gw.set({})", self.overlay(s.monitor.primary)));
+                let _ = v.evaluate_script(&format!("window.__gw && __gw.set({settings})"));
             }
             if let Some(n) = &s.native {
                 n.set(native_options(&self.cfg, s.paused));
@@ -409,8 +416,11 @@ impl App {
         let brightness = self.cfg.brightness as f32;
         for i in 0..self.screens.len() {
             let cards = self.cards(&self.screens[i]);
-            if let Some(p) = &mut self.screens[i].picture {
+            let s = &mut self.screens[i];
+            if let Some(p) = &mut s.picture {
                 p.set(brightness, cards);
+            } else if let Some(l) = &mut s.layer {
+                l.set(cards);
             }
         }
     }
@@ -442,6 +452,9 @@ impl App {
             }
             let Some(v) = &s.view else { continue };
             let _ = v.set_visible(!pause);
+            if let Some(l) = &mut s.layer {
+                l.hide(pause);
+            }
             let _ = v.set_memory_usage_level(if pause { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal });
             let media = if pause { "pause()" } else { "play()" };
             let _ = v.evaluate_script(&format!("document.querySelectorAll('video').forEach(v => v.{media})"));
@@ -521,6 +534,9 @@ impl App {
         }
         for p in self.screens.iter_mut().filter_map(|s| s.picture.as_mut()) {
             p.tick();
+        }
+        for l in self.screens.iter_mut().filter_map(|s| s.layer.as_mut()) {
+            l.tick();
         }
         let monitors = desktop::monitors();
         let current: Vec<_> = self.screens.iter().map(|s| s.monitor.clone()).collect();
@@ -791,7 +807,7 @@ impl App {
             "clock" => c.clock = on,
             "calendar" => {
                 c.calendar = on;
-                self.events = calendar::events();
+                self.events = if on { calendar::events() } else { Vec::new() };
             }
             "icons" => {
                 c.icons = on;
@@ -863,6 +879,12 @@ fn native_options(c: &Config, paused: bool) -> native::Options {
 }
 
 /// Lively passes live data as JSON text: `value` as a JavaScript string literal.
+/// What a wallpaper page is told about gitwall's settings: the frame-rate cap and brightness. The
+/// clock and calendar are drawn over the page instead, so it learns nothing of the user's day.
+fn page_settings(cfg: &Config) -> Value {
+    json!({ "fps": cfg.fps, "brightness": cfg.brightness })
+}
+
 fn js_text(value: &impl std::fmt::Display) -> String {
     Value::String(value.to_string()).to_string()
 }
@@ -885,6 +907,15 @@ mod tests {
         ] {
             assert!(!from_panel(other), "{other}");
         }
+    }
+
+    #[test]
+    fn pages_learn_only_the_frame_rate_and_brightness() {
+        let cfg = Config { clock: true, calendar: true, ..Config::default() };
+        let settings = page_settings(&cfg);
+        let mut keys: Vec<&String> = settings.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["brightness", "fps"]);
     }
 
     #[test]
