@@ -4,20 +4,19 @@ A small, free live wallpaper player for Windows 10 and 11. It plays shaders, ani
 
 ![Koi Pond](wallpapers/koi-pond/preview.jpg)
 
-Four wallpapers come built in:
+Three wallpapers come built in:
 
 - **Koi Pond**: koi in clear blue water that swim away from your mouse. Double-click a lily pad to flip it over to a quote or a fact.
 - **Inside the Machine**: the motherboard of a flagship PC. Its fans speed up and data races faster as your CPU, graphics card, memory and network work harder.
-- **Vinyl**: a record player that spins while music plays in any app, with the song's cover, title and artist on the label.
-- **Tide**: slow layers of colour that part around your mouse.
+- **Vinyl**: a record player that spins while music plays in any app, with the song's cover, title and artist on the label. Its knob sets the PC's volume, once you allow it.
 
 ## Features
 
 - Plays WGSL shaders, scenes, HTML wallpapers, videos, pictures and websites, and Lively Wallpaper `.zip` files with their settings
 - Music-reactive: gitwall hears what your PC plays, never the microphone
 - Private: wallpapers run offline, and one you add gets the internet or live data, such as the playing song, only once you allow it
-- A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
-- A control panel in the tray with light and dark themes and keyboard support
+- A different wallpaper on each monitor, or a new one every 1, 3 or 24 hours
+- A control panel in the tray with light and dark themes. **Ctrl K** opens a command box that runs everything in it from the keyboard
 - Pauses behind full-screen apps, on battery and while the screen is locked, and frees memory while paused
 - Portable: settings are saved next to the exe
 
@@ -33,16 +32,16 @@ To check that GitHub built a zip from the released code, run `gh attestation ver
 
 - **All displays** shows the wallpaper on every monitor. **Display 1**, **Display 2** and so on show it on that display alone, and clicking a wallpaper then changes that display.
 - Drop files on the panel, or click **Add files**, to add your own. Closing the panel leaves the wallpaper running.
-- **Quit gitwall** at the bottom of the panel stops it. The tray icon's **Quit** does the same.
+- **Hold to quit** at the bottom of the panel stops it (your desktop shortcut stays). The tray icon's **Quit** does the same.
 - If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It holds your monitors' sizes and scaling and any problem gitwall found, with your user name left out.
 
 ## Uninstall
 
-In the panel, open **More** and hold **Hold to remove** until it fills. gitwall puts your Windows wallpaper back, quits, and removes its shortcuts, its start with Windows and its data in `%LOCALAPPDATA%\gitwall`. Then delete the gitwall folder, which holds the exe, your settings and the wallpapers you added.
+In the panel, open **More** and hold **Hold to delete** until it fills. gitwall puts your Windows wallpaper back, quits, and removes its shortcuts, its start with Windows and its data in `%LOCALAPPDATA%\gitwall`. Then delete the gitwall folder, which holds the exe, your settings and the wallpapers you added.
 
 ## Making wallpapers
 
-A wallpaper is a file or a folder inside `wallpapers/`: a WGSL shader, a `scene.json`, a web page, a video, a picture or a website. [docs/format.md](docs/format.md) describes every format, and [docs/cookbook.md](docs/cookbook.md) has short recipes.
+A wallpaper is a file or a folder inside `wallpapers/`: a WGSL shader, a `scene.json`, a web page, a video, a picture or a website (a `.url` shortcut). [docs/format.md](docs/format.md) describes every format, and [docs/cookbook.md](docs/cookbook.md) has short recipes.
 
 The clock and calendar are drawn by gitwall over any wallpaper, so wallpapers never see your events. The calendar reads `calendar.json` next to the exe:
 

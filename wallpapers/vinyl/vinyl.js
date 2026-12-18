@@ -14,6 +14,14 @@ const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
 const TAU = Math.PI * 2;
 let W = 0, H = 0, DPR = 1;
 
+// ---------- Volume ----------
+// gitwall tells the page the PC's volume (0 to 1) if the user allowed it, and the knob on the
+// turntable then sets it: drag it up or down.
+let volume = null;
+const knob = { x: 0, y: 0, r: 0 };
+window.gitwallVolume = level => { volume = level; wake(); };
+const KNOB_SWEEP = TAU * 0.75;
+
 // ---------- Song ----------
 let song = null;          // { title, artist, album, art: Image|null, playing }
 let tint = [120, 80, 50]; // average colour of the cover, for the room light
@@ -169,6 +177,20 @@ function drawPlinth(c) {
   c.beginPath(); c.arc(kx + R * 0.18, ky, R * 0.018, 0, TAU); c.fill(); c.shadowBlur = 0;
   c.font = `${R * 0.045}px "Segoe UI", system-ui, sans-serif`; c.fillStyle = 'rgba(255,255,255,.55)'; c.textAlign = 'center';
   c.fillText(S.rpm ? '45' : '33', kx, ky + R * 0.13);
+  drawKnob(c);
+}
+
+// The volume knob in the top left corner of the turntable, its pointer turned by the volume.
+function drawKnob(c) {
+  if (volume === null) return;
+  knob.r = R * 0.1; knob.x = plinth.x + plinth.h * 0.1 + knob.r * 0.4; knob.y = plinth.y + plinth.h * 0.1 + knob.r * 0.4;
+  const at = -KNOB_SWEEP / 2 - Math.PI / 2 + volume * KNOB_SWEEP;
+  c.fillStyle = '#c9cdd1'; c.beginPath(); c.arc(knob.x, knob.y, knob.r, 0, TAU); c.fill();
+  c.strokeStyle = '#3b3f44'; c.lineWidth = knob.r * 0.14; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(knob.x + Math.cos(at) * knob.r * 0.3, knob.y + Math.sin(at) * knob.r * 0.3);
+  c.lineTo(knob.x + Math.cos(at) * knob.r * 0.85, knob.y + Math.sin(at) * knob.r * 0.85); c.stroke();
+  c.font = `${R * 0.045}px "Segoe UI", system-ui, sans-serif`; c.fillStyle = 'rgba(255,255,255,.55)'; c.textAlign = 'center';
+  c.fillText(Math.round(volume * 100) + '%', knob.x, knob.y + knob.r + R * 0.06);
 }
 
 // The tonearm rests beside the record and swings onto it while a song plays.
@@ -301,6 +323,20 @@ window.livelyPropertyListener = (name, val) => {
   }
   wake();
 };
+
+// Dragging the knob up raises the volume; a full sweep takes about a third of the screen's height.
+let grab = null;
+document.addEventListener('mousedown', e => {
+  if (volume !== null && !e.button && Math.hypot(e.clientX - knob.x, e.clientY - knob.y) < knob.r * 1.4) grab = { y: e.clientY, from: volume };
+});
+document.addEventListener('mousemove', e => {
+  if (!grab) return;
+  const next = Math.round(Math.min(1, Math.max(0, grab.from + (grab.y - e.clientY) / (H * 0.33))) * 100) / 100;
+  if (next === volume) return;
+  volume = next; wake();
+  if (window.__gw) window.__gw.setVolume(volume);
+});
+document.addEventListener('mouseup', () => { grab = null; });
 
 // While paused, Windows may free the canvas memory. Redraw on return.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { W = 0; wake(); } });

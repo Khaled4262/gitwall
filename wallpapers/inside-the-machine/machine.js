@@ -2,8 +2,7 @@
 'use strict';
 
 // ---------- Settings (gitwall / Lively properties) ----------
-const S = { fps: 30, activity: 1, fanSpeed: 1, rgb: true, rgbMode: 0, labels: true, readings: true };
-const RGB_HUES = [null, 186, 275, 0, 135]; // rainbow, cyan, purple, red, green
+const S = { rgb: true, rainbow: true, hue: 186, labels: true };
 
 const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
 const tip = document.getElementById('tip');
@@ -347,7 +346,7 @@ function info(p) {
 }
 // Small glowing readouts printed on the parts.
 function readouts() {
-  if (!live || !S.readings) return;
+  if (!live) return;
   const cp = part('cpu'), ram = part('ram'), gp = part('gpu'), io = part('io');
   ctx.save();
   ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 12; ctx.fillStyle = '#bff8ff';
@@ -371,7 +370,7 @@ function spawnPulse(t, fast) {
 }
 
 function rgbColor(offset, time, light = 60) {
-  const h = RGB_HUES[S.rgbMode] ?? (time * 40 + offset) % 360;
+  const h = S.rainbow ? (time * 40 + offset) % 360 : S.hue;
   return `hsl(${h},100%,${light}%)`;
 }
 
@@ -409,7 +408,6 @@ let hover = null, last = performance.now(), time = 0;
 const spawnAcc = Object.fromEntries(KINDS.map(k => [k, 0]));
 function frame(now) {
   requestAnimationFrame(frame);
-  if (now - last < 1000 / S.fps - 2) return;
   if (window.innerWidth !== W || window.innerHeight !== H) resize();
   if (!W || !H) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt;
@@ -433,7 +431,7 @@ function frame(now) {
 
   // data pulses
   for (const k of KINDS) {
-    spawnAcc[k] += dt * S.activity * (0.5 + 14 * level[k]);
+    spawnAcc[k] += dt * (0.5 + 14 * level[k]);
     while (spawnAcc[k] > 1) { spawnAcc[k]--; spawnPulse(byKind[k][(rnd() * byKind[k].length) | 0]); }
   }
   ctx.lineCap = 'round';
@@ -469,7 +467,7 @@ function frame(now) {
   ctx.globalCompositeOperation = 'source-over';
 
   // fans
-  for (const f of FANS) { f.a += dt * f.speed * 9 * S.fanSpeed * (0.3 + 1.4 * level[f.kind]); drawFan(f, time); }
+  for (const f of FANS) { f.a += dt * f.speed * 9 * (0.3 + 1.4 * level[f.kind]); drawFan(f, time); }
 
   readouts();
 
@@ -512,15 +510,21 @@ function resize() {
   drawBoard();
 }
 
+// The hue, in degrees, of a color such as "#4ef2ff".
+function hueOf(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(String(hex).slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  if (!d || Number.isNaN(d)) return 186;
+  const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
 window.livelyPropertyListener = (name, val) => {
   switch (name) {
-    case 'activity': S.activity = +val; break;
-    case 'fanSpeed': S.fanSpeed = +val; break;
     case 'rgb': S.rgb = !!val; break;
-    case 'rgbMode': S.rgbMode = +val; break;
+    case 'rainbow': S.rainbow = !!val; break;
+    case 'rgbColor': S.hue = hueOf(val); break;
     case 'labels': S.labels = !!val; if (!val) tip.style.opacity = 0; break;
-    case 'readings': S.readings = !!val; break;
-    case 'fps': S.fps = [30, 60][+val] || 30; break;
   }
 };
 

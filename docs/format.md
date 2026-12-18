@@ -10,7 +10,7 @@ A wallpaper is a file or a folder inside `wallpapers/`:
 | Scene | a folder with `scene.json` and its pictures |
 | Web page | a folder with `index.html` |
 | Video or picture | the file itself. gitwall shows JPEG, PNG and BMP pictures itself; GIF, WebP and AVIF go through a page so that they can move |
-| Website | a Windows `.url` shortcut to an `https://` address (or use **+ Website** in the panel) |
+| Website | a Windows `.url` shortcut to an `https://` address  |
 
 **Add files** in the panel copies a file into `wallpapers/`, and unpacks a `.zip` into a folder of its own. A zip can hold up to 2 GB in 10,000 files, and links in it are left out.
 
@@ -34,6 +34,7 @@ A page can ask for live data with `Arguments` in `LivelyInfo.json`, as in Lively
 
 - `--system-information`: `window.livelySystemInformation(json)` is called every second. The JSON has `CurrentCpu` and `CurrentGpu3D` in percent, `TotalRam` and `CurrentRamAvail` in MB, `CurrentNetDown` and `CurrentNetUp` in bytes per second, and `NameCpu`, `NameGpu` and `NameNetCard`.
 - `--system-nowplaying`: `window.livelyCurrentTrack(json)` is called when the song changes, with `Title`, `Artist`, `AlbumTitle`, `AlbumArtist` and `Thumbnail` (the cover, in base64), or `null` when nothing plays. gitwall also sends `IsPlaying`, which is false while the song is paused.
+- `--volume`: `window.gitwallVolume(level)` is called once the page has loaded with the PC's volume, from 0 to 1, and `window.__gw.setVolume(level)` sets it. The Vinyl wallpaper's knob uses it.
 - `--audio`: `window.livelyAudioListener(levels)` is called about 30 times a second while sound plays. `levels` has 128 numbers, from the lowest pitch to the highest, mostly between 0 (silent) and 1 (as loud as the PC can play). It comes from what goes to the speakers, never the microphone.
 
 gitwall asks the user before a page gets any of these, when the wallpaper is added or first shown, and again after any of its files change. The page runs without them until the user allows it. **Wallpaper permissions** in the panel has a switch for each, and the built-in wallpapers come allowed what they ask for. gitwall only measures these while a showing wallpaper has them.

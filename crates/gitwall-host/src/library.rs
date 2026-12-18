@@ -66,6 +66,8 @@ pub struct Feeds {
     pub music: bool,
     /// `--audio`: levels of the sound the PC is playing.
     pub audio: bool,
+    /// `--volume`: the PC's volume, which the page can read and set.
+    pub volume: bool,
 }
 
 impl Feeds {
@@ -85,6 +87,7 @@ impl Feeds {
             system: arguments.contains("--system-information"),
             music: arguments.contains("--system-nowplaying"),
             audio: arguments.contains("--audio") || listens(),
+            volume: arguments.contains("--volume"),
         }
     }
 }
@@ -255,10 +258,6 @@ const BUNDLED: &[(&str, &[u8], bool)] = &[
     ("vinyl/LivelyInfo.json", include_bytes!("../../../wallpapers/vinyl/LivelyInfo.json"), true),
     ("vinyl/LivelyProperties.json", include_bytes!("../../../wallpapers/vinyl/LivelyProperties.json"), true),
     ("vinyl/preview.jpg", include_bytes!("../../../wallpapers/vinyl/preview.jpg"), true),
-    ("tide/shader.wgsl", include_bytes!("../../../wallpapers/tide/shader.wgsl"), true),
-    ("tide/LivelyInfo.json", include_bytes!("../../../wallpapers/tide/LivelyInfo.json"), true),
-    ("tide/LivelyProperties.json", include_bytes!("../../../wallpapers/tide/LivelyProperties.json"), true),
-    ("tide/preview.jpg", include_bytes!("../../../wallpapers/tide/preview.jpg"), true),
 ];
 
 /// The built-in wallpapers, by id.
@@ -280,7 +279,7 @@ pub fn shipped(id: &str) -> Option<String> {
 
 /// Built-in wallpapers that later versions left out. `install_bundled` removes their folders, but
 /// only while their `LivelyInfo.json` still says gitwall wrote them.
-const RETIRED: &[&str] = &["aurora", "fireflies", "spectrum"];
+const RETIRED: &[&str] = &["aurora", "fireflies", "spectrum", "tide"];
 
 pub fn install_bundled() {
     for name in RETIRED {
@@ -447,15 +446,6 @@ fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
     result
 }
 
-/// Save a website as a Windows `.url` shortcut in the library. `https://` is added when the address
-/// has no scheme. Returns false, saving nothing, for anything but an https address with a host.
-pub fn add_url(input: &str) -> bool {
-    let input = input.trim();
-    let url = if input.contains("://") { input.to_string() } else { format!("https://{input}") };
-    let Some(name) = https_link(&url).and_then(shortcut_name) else { return false };
-    fs::write(walls_dir().join(name), format!("[InternetShortcut]\r\nURL={url}\r\n")).is_ok()
-}
-
 /// `url` if it is an https address with a host (and maybe a port), without a user name, spaces or
 /// control characters. Anything else could reach the PC's own files or network shares, or hide
 /// where it really goes.
@@ -469,13 +459,6 @@ fn https_link(url: &str) -> Option<&str> {
     let named =
         host.split('.').all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'));
     (named && !url.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(url)
-}
-
-/// `example.com.url` for `https://example.com/page`, or None when there is no host.
-fn shortcut_name(url: &str) -> Option<String> {
-    let host = url.split("://").nth(1)?.split(['/', '?', '#']).next()?;
-    let safe: String = host.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
-    safe.chars().any(char::is_alphanumeric).then(|| format!("{safe}.url"))
 }
 
 #[cfg(test)]
@@ -666,14 +649,6 @@ mod tests {
     }
 
     #[test]
-    fn websites_are_named_after_their_host() {
-        assert_eq!(shortcut_name("https://example.com/a?b").as_deref(), Some("example.com.url"));
-        assert_eq!(shortcut_name("http://localhost:8080").as_deref(), Some("localhost-8080.url"));
-        assert_eq!(shortcut_name("https://"), None);
-        assert_eq!(shortcut_name("https:///path"), None);
-    }
-
-    #[test]
     fn wallpapers_name_only_their_own_files() {
         let folder = Path::new(r"C:\gitwall\wallpapers\wall");
         for (good, path) in [
@@ -743,9 +718,12 @@ mod tests {
 
     #[test]
     fn websites_get_no_live_data() {
-        let asks = "--system-information --system-nowplaying --audio";
+        let asks = "--system-information --system-nowplaying --audio --volume";
         assert_eq!(Feeds::new(asks, Kind::Url, Path::new("")), Feeds::default());
-        assert_eq!(Feeds::new(asks, Kind::Web, Path::new("")), Feeds { system: true, music: true, audio: true });
+        assert_eq!(
+            Feeds::new(asks, Kind::Web, Path::new("")),
+            Feeds { system: true, music: true, audio: true, volume: true }
+        );
     }
 
     #[test]

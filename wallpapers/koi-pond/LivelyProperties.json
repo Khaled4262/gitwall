@@ -6,6 +6,5 @@
   "rain": {"type": "checkbox", "value": true, "text": "Random surface ripples"},
   "caustics": {"type": "checkbox", "value": true, "text": "Light caustics"},
   "flee": {"type": "checkbox", "value": true, "text": "Fish swim away from the mouse"},
-  "message": {"type": "dropdown", "value": 2, "text": "Double-click a lily pad to show", "items": ["A quote", "A random fact", "Either"]},
-  "fps": {"type": "dropdown", "value": 0, "text": "Frame rate cap", "items": ["30 fps (saves power)", "60 fps", "144 fps"]}
+  "message": {"type": "dropdown", "value": 2, "text": "Double-click a lily pad to show", "items": ["A quote", "A random fact", "Either"]}
 }

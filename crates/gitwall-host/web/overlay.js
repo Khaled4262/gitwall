@@ -1,5 +1,7 @@
 // Injected into every wallpaper page: the frame-rate cap and brightness. The app calls
-// window.__gw.set({fps, brightness}) when they change.
+// window.__gw.set({fps, brightness}) when they change. A page the user allowed to change the PC's
+// volume (`--volume`) calls window.__gw.setVolume(0 to 1), and hears the volume from
+// window.gitwallVolume(level) once it has loaded.
 (() => {
   const GW = window.__gw = { o: Object.assign({ fps: 60, brightness: 1 }, __GW_INIT__) };
 
@@ -30,6 +32,7 @@
     render();
   }
 
+  GW.setVolume = level => window.ipc && window.ipc.postMessage(JSON.stringify({ volume: level }));
   GW.set = o => { Object.assign(GW.o, o); render(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();

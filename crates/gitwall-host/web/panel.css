@@ -1,23 +1,27 @@
-/* Three colors a theme: the background, one main color (headings, labels, links, outlines) and one
-   accent, only for glows and hovers. --ink is the main color as a fill, under --on-ink text. The
-   theme follows Windows, unless the panel's Theme setting names one. */
+/* Three colors: black (#0f1115), white (#fafafa) and blue (#2563eb). One of the first two is the
+   background and the other is the text, the headings and the outlines; blue fills what is on or
+   chosen, and glows on hover. White text sits on blue fills. The theme follows Windows until the
+   theme button names one. */
 :root{
   color-scheme:light dark;
-  --bg:light-dark(#f6f7fb,#1e1f24);--text:light-dark(#1d1b22,#ececf1);--main:light-dark(#b0126b,#b9a3ff);
-  --ink:light-dark(#c8177a,#7a4cf7);--on-ink:#fff;--accent:light-dark(#ff3d9a,#c6f432);
+  --bg:light-dark(#fafafa,#0f1115);--text:light-dark(#0f1115,#fafafa);--main:light-dark(#0f1115,#fafafa);
+  --ink:#2563eb;--on-ink:#fafafa;--accent:#2563eb;
+  --danger:light-dark(#b3261e,#ff7a70);--danger-ink:light-dark(#b3261e,#d93b30);
 }
 :root[data-theme=dark]{color-scheme:dark}
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box}
-html{background:var(--bg) radial-gradient(color-mix(in srgb,var(--main) 30%,transparent) 1px,transparent 1.5px) 0 0/16px 16px}
+html{background:var(--bg)}
 body{margin:0;padding:12px;font:13px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--text);user-select:none}
 main{width:min(100%,368px);margin:0 auto;animation:settle .6s cubic-bezier(.2,1.6,.4,1) both;transition:translate .45s cubic-bezier(.2,1.6,.4,1)}
 main.pull{transition:none}
 @keyframes settle{from{translate:0 24px;opacity:0}}
 
-/* Plain headers. Where there is no panel, the dots stop around the text. */
-h1,h2,summary,.chips{width:fit-content;background:var(--bg);color:var(--main);box-shadow:0 0 0 6px var(--bg)}
+/* Plain headers, one style throughout. */
+h1,h2,h3,summary{color:var(--main)}
 h1{font-size:16px;margin:0}
+h3{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:12px 0 0}
+h3:empty{display:none}
 #version{font-size:11px;font-weight:400}
 h2,summary{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:16px 0 6px}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;list-style:none;margin:8px 0 0}
@@ -27,6 +31,7 @@ details[open]>summary::before{content:"\2212"}
 .panel>#grid{margin-top:8px}
 
 .top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tools{display:flex;gap:8px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 
 /* Every button: an outline and underglow in the main color, the accent on hover. Targets are 44px. */
@@ -38,7 +43,27 @@ button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink)
   button:hover,.card:hover{border-color:var(--accent);box-shadow:0 6px 18px -6px var(--accent)}
 }
 :focus-visible{outline:2px solid var(--main);outline-offset:2px}
-.wide{display:block;width:100%;margin:16px 0 4px}
+.icon{padding:0;display:grid;place-items:center}
+.icon svg{width:22px;height:22px;fill:currentColor;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* Pause and play are one icon: two bars that fold into a triangle. */
+#paused path{stroke-width:1;d:path("M6 4L10 4L10 20L6 20Z");transition:d .3s cubic-bezier(.3,1.4,.5,1)}
+#paused .b{d:path("M14 4L18 4L18 20L14 20Z")}
+#paused.resume .a{d:path("M6 4L12 8L12 16L6 20Z")}
+#paused.resume .b{d:path("M12 8L19 12L19 12L12 16Z")}
+/* The theme button shows a sun in dark mode, which bites into a moon in light mode. */
+#sun{transition:r .3s}
+#theme #rays{stroke-width:2;fill:none;transition:opacity .3s,scale .3s;transform-origin:12px 12px}
+#theme.light #rays{opacity:0;scale:.6}
+#bite{transition:r .3s,cx .3s,cy .3s}
+#theme.light #sun{r:8px}
+#theme.light #bite{r:7px;cx:16px;cy:8px}
+.foot{display:flex;gap:8px;margin:16px 0 4px}
+.foot button{flex:1}
+#cmdk{white-space:nowrap}
+kbd{font:inherit;font-size:11px;border:1px solid currentColor;border-radius:4px;padding:1px 5px;margin-left:4px}
+.danger{color:var(--danger);border-color:var(--danger);box-shadow:0 4px 12px -6px var(--danger)}
+.danger::before{background:color-mix(in srgb,var(--danger-ink) 55%,transparent)}
+@media (hover:hover){.danger:hover{border-color:var(--danger);box-shadow:0 6px 18px -6px var(--danger)}}
 
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
 label.row{cursor:pointer}
@@ -50,8 +75,7 @@ label.row{cursor:pointer}
 .seg button{padding:0 4px}
 .links{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .links button{flex:1}
-#site{display:flex;gap:6px;margin-bottom:8px}
-#site[hidden]{display:none}
+#grantsBox:not([hidden]){padding-bottom:4px;border-bottom:1px solid color-mix(in srgb,var(--main) 15%,transparent)}
 
 #grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:248px;overflow:auto;padding:2px}
 .card{display:flex;flex-direction:column;padding:0;overflow:hidden;color:var(--text);text-align:left}
@@ -82,6 +106,7 @@ input[type=range]:active::-webkit-slider-thumb{scale:1.2}
 .marks span{position:absolute;top:0;white-space:nowrap}
 .marks span::before{content:"";position:absolute;left:50%;top:-8px;width:1px;height:6px;background:var(--main)}
 #side input[type=range]{width:100%}
+input[type=color]{width:56px;height:44px;padding:2px;background:var(--bg);border:1px solid var(--main);border-radius:8px;cursor:pointer}
 
 /* Switches: the dot is dragged or tapped, and clings at either end (see panel.js). It stretches
    while pressed and settles with a small overshoot. */
@@ -100,6 +125,17 @@ input[type=range]:active::-webkit-slider-thumb{scale:1.2}
 .hold::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--ink) 45%,transparent);
   transform:scaleX(0);transform-origin:left;transition:transform .2s}
 .hold.holding::before{transform:none;transition:transform .8s linear}
+
+/* The command palette (Ctrl K). */
+#palette{position:fixed;inset:0;display:flex;justify-content:center;align-items:flex-start;padding:12px;
+  background:color-mix(in srgb,var(--bg) 75%,transparent)}
+#palette[hidden]{display:none}
+#box{width:min(100%,368px);background:var(--bg);border:1px solid var(--main);border-radius:10px;padding:8px;
+  box-shadow:0 12px 32px -12px var(--main)}
+#cmds{list-style:none;margin:8px 0 0;padding:0;max-height:min(55vh,360px);overflow:auto}
+#cmds li{min-height:44px;display:flex;align-items:center;padding:0 10px;border-radius:8px;cursor:pointer}
+#cmds li[aria-selected=true]{background:var(--ink);color:var(--on-ink)}
+.hint{margin:8px 4px 2px;font-size:11px;color:var(--main)}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}

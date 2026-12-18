@@ -10,7 +10,7 @@ Web wallpapers and websites run in Microsoft's WebView2 runtime, which is part o
 - **`%LOCALAPPDATA%\gitwall`**: gitwall's own pages, the browser profiles that web wallpapers and websites run in, with the reports of any crashes of their pages, and the names of the wallpapers it is loading. The browser profiles are emptied at every start, so a website's cookies and cache, and crash reports, last only until gitwall starts again.
 - **A shortcut** in the Start menu, and on the desktop if you add one, and an entry in your sign-in apps while **Start with Windows** is on.
 
-**More > Remove gitwall from this PC** removes all of it except the gitwall folder, which you then delete (see the README's Uninstall section).
+**More > Delete gitwall from this PC** removes all of it except the gitwall folder, which you then delete (see the README's Uninstall section).
 
 ## What wallpapers see
 

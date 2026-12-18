@@ -3,7 +3,6 @@
 'use strict';
 (() => {
   const TAU = Math.PI * 2;
-  const FRAME_RATES = [30, 60, 144];
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const rand = (a, b) => a + Math.random() * (b - a);
   const pick = list => list[(Math.random() * list.length) | 0];
@@ -21,12 +20,11 @@
   };
 
   // ---------- Settings ----------
-  const S = { koiCount: 9, speed: 1, lilyPads: true, petals: true, rain: true, caustics: true, flee: true, message: 2, fps: 30 };
+  const S = { koiCount: 9, speed: 1, lilyPads: true, petals: true, rain: true, caustics: true, flee: true, message: 2 };
   const SET = {
     koiCount: v => { S.koiCount = clamp(Math.round(v) || 1, 1, 24); if (W) syncFish(); },
     speed: v => { S.speed = clamp(+v || 1, 0.3, 2.5); },
     message: v => { S.message = clamp(Math.round(v) || 0, 0, 2); },
-    fps: v => { S.fps = FRAME_RATES[clamp(Math.round(v) || 0, 0, FRAME_RATES.length - 1)]; },
   };
   for (const key of ['lilyPads', 'petals', 'rain', 'caustics', 'flee']) SET[key] = v => { S[key] = v === true || v === 'true'; };
   window.livelyPropertyListener = (name, value) => { if (Object.hasOwn(SET, name)) SET[name](value); };
@@ -671,7 +669,6 @@
   let last = 0;
   function frame(now) {
     requestAnimationFrame(frame);
-    if (now - last < 1000 / S.fps - 2) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (resized && !resize()) return;

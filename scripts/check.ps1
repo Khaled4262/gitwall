@@ -164,6 +164,8 @@ Set-Content "$dir\calendar.json" "{ `"events`": [ { `"title`": `"gitwall check e
 $app = Start-Gitwall
 try {
     Check 'starts and keeps running' (-not $app.HasExited)
+    # A shader the checks draw: colors that drift with time.
+    Set-Content "$dir\wallpapers\check shader.wgsl" 'fn wallpaper(pixel: vec2f) -> vec3f { let uv = pixel / globals.resolution; return 0.5 + 0.4 * cos(globals.time + uv.xyx * 2.0 + vec3f(0.0, 2.0, 4.0)); }'
     $log = Get-Content "$dir\gitwall-log.txt" -ErrorAction SilentlyContinue
     $screens = @($log | Where-Object { $_ -match ': monitor (\S+ at \S+); wallpaper window (\S+ at \S+);' } | ForEach-Object { $Matches[1] -eq $Matches[2] })
     Check 'finds the desktop' ($log -match '^desktop: (raised|classic)')
@@ -188,7 +190,7 @@ try {
         # maximized window, can only be checked while signed in.
         [void](Test-Wallpaper 'koi-pond' panel.html '1')
         Check 'hides web wallpapers while the screen is locked' (-not ($hosts | Where-Object { [Win]::Showing($_) }))
-        [void](Test-Wallpaper 'tide' panel.html '1')
+        [void](Test-Wallpaper 'check shader.wgsl' panel.html '1')
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         Check 'stops drawing shaders while the screen is locked' ($frames[0] -eq $frames[1])
         Start-Sleep 33
@@ -265,7 +267,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
 
         # Shader and scene wallpapers, drawn by gitwall itself: they should move, and stand still
         # while paused.
-        [void](Test-Wallpaper 'tide' panel.html '1')
+        [void](Test-Wallpaper 'check shader.wgsl' panel.html '1')
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         Check 'draws a shader wallpaper' ($frames[0] -gt 0 -and $frames[0] -ne $frames[1])
         [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'paused', value: true}); 1")
@@ -311,13 +313,16 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         New-Item $feeds -ItemType Directory | Out-Null
         Set-Content "$feeds\LivelyInfo.json" '{ "Title": "check feeds", "Arguments": "--system-information" }'
         Set-Content "$feeds\index.html" '<script>window.calls = 0; window.livelySystemInformation = () => window.calls++</script>'
-        $before = Test-Wallpaper 'check-feeds' check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))'
-        $asked = [Win]::Dismiss()
-        Start-Sleep 1
+        # The question opens at once; answer it as soon as it shows, with Esc's answer.
+        [void](Invoke-Page panel.html "send({cmd: 'ready'}); send({cmd: 'set', display: '*', id: 'check-feeds'}); 1")
+        $asked = $false
+        foreach ($wait in 1..20) { if ([Win]::Dismiss()) { $asked = $true; break }; Start-Sleep -Milliseconds 500 }
+        Start-Sleep 3
+        $before = Invoke-Page check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))'
         [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-feeds', key: 'system', value: true}); 1")
         Start-Sleep 4
         $after = Invoke-Page check-feeds 'window.calls'
-        Write-Host "      readings: $before before allowing, $after after"
+        Write-Host "      readings: $before before allowing, $after after; asked: $asked"
         Check 'asks before an added wallpaper gets live data' ($asked -and $before -eq 0 -and $after -gt 0)
 
         # An added web wallpaper runs offline: it reaches neither the internet nor a server on
@@ -353,7 +358,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         # other displays show a picture, which needs no graphics card.
         Add-Type -AssemblyName System.Windows.Forms
         $main = [Windows.Forms.Screen]::PrimaryScreen.DeviceName.Replace('\', '\\')
-        [void](Invoke-Page panel.html "send({cmd: 'set', display: '*', id: 'check #1 picture.jpg'}); send({cmd: 'set', display: '$main', id: 'tide'}); 1")
+        [void](Invoke-Page panel.html "send({cmd: 'set', display: '*', id: 'check #1 picture.jpg'}); send({cmd: 'set', display: '$main', id: 'check shader.wgsl'}); 1")
         Start-Sleep 4
         $app.Refresh()
         $drawing = $app.PrivateMemorySize64
@@ -369,7 +374,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         $freed = $drawing - $hidden -gt 10MB
         Check 'frees the graphics card behind a maximized window, then draws again' ($freed -and $frames[0] -gt 0 -and $frames[0] -ne $frames[1])
     }
-    [void](Invoke-Page panel.html "send({cmd: 'addUrl', url: 'example.com'}); 1")
+    Set-Content "$dir\wallpapers\example.com.url" "[InternetShortcut]`nURL=https://example.com"
     Check 'opens a website (needs internet)' ((Test-Wallpaper 'example.com.url' example.com 'document.title') -like '*Example*')
 
     [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'fps', value: 60}); send({cmd: 'opt', key: 'clock', value: true}); 1")

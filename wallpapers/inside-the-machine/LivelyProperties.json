@@ -1,9 +1,22 @@
 {
-  "activity": { "type": "slider", "value": 1, "min": 0.2, "max": 3, "step": 0.1, "text": "Data activity" },
-  "fanSpeed": { "type": "slider", "value": 1, "min": 0, "max": 3, "step": 0.1, "text": "Fan speed" },
-  "rgb": { "type": "checkbox", "value": true, "text": "RGB lighting" },
-  "rgbMode": { "type": "dropdown", "value": 0, "text": "RGB color", "items": ["Rainbow", "Cyan", "Purple", "Red", "Green"] },
-  "labels": { "type": "checkbox", "value": true, "text": "Show part names on hover" },
-  "readings": { "type": "checkbox", "value": true, "text": "Show live CPU, GPU, memory and network readings" },
-  "fps": { "type": "dropdown", "value": 0, "text": "Frame rate cap", "items": ["30 fps (saves power)", "60 fps"] }
+  "rgb": {
+    "type": "checkbox",
+    "value": true,
+    "text": "RGB lighting"
+  },
+  "rainbow": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Cycle through every color"
+  },
+  "rgbColor": {
+    "type": "color",
+    "value": "#4ef2ff",
+    "text": "RGB color"
+  },
+  "labels": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Show part names on hover"
+  }
 }

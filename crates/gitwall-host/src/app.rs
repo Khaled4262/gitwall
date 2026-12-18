@@ -1,4 +1,5 @@
 //! Application state: one wallpaper per monitor, the control panel and the settings that tie them together.
+use crate::audio;
 use crate::clock::Cards;
 use crate::config::Config;
 use crate::consent::{self, Grant};
@@ -538,11 +539,14 @@ impl App {
         } else {
             String::new()
         };
+        let level = if w.feeds.volume { audio::volume() } else { None };
+        let level = level.map_or(String::new(), |v| format!("window.gitwallVolume && gitwallVolume({v});"));
         let apply_settings = format!(
             "addEventListener('load', () => {{ const p = {settings}; \
-             if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} }})"
+             if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} {level} }})"
         );
         let reach = reach(w);
+        let (volume, origin) = (w.feeds.volume, reach.clone());
         let view = self
             .builder(online)?
             .with_initialization_script_for_main_only(overlay, true)
@@ -552,6 +556,13 @@ impl App {
             .with_incognito(true)
             .with_default_context_menus(false)
             .with_navigation_handler(move |url| url.starts_with(&reach))
+            // A page the user allowed to may set the PC's volume, with {"volume": 0 to 1}.
+            .with_ipc_handler(move |r| {
+                let level = serde_json::from_str::<Value>(r.body()).ok().and_then(|m| m["volume"].as_f64());
+                if let Some(level) = level.filter(|_| volume && r.uri().to_string().starts_with(&origin)) {
+                    audio::set_volume(level as f32);
+                }
+            })
             .build(host)
             .ok()?;
         lock(&view);
@@ -965,6 +976,7 @@ impl App {
             "system" => allowed.system = on,
             "music" => allowed.music = on,
             "audio" => allowed.audio = on,
+            "volume" => allowed.volume = on,
             _ => return,
         }
         self.cfg.grants.insert(id.to_string(), Grant { files, allowed, internet });
@@ -996,12 +1008,6 @@ impl App {
                 self.restart(&id);
             }
             "add" => return self.add_files(),
-            "addUrl" => {
-                if !library::add_url(&text("url")) {
-                    self.tell("gitwall adds only secure websites, whose address starts with https://.");
-                }
-                self.rescan();
-            }
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
             }
@@ -1329,16 +1335,16 @@ mod tests {
         let monitors = ["A", "B"];
         assign(&mut displays, monitors.into_iter(), "*", "koi", false);
         assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "koi"));
-        assign(&mut displays, monitors.into_iter(), "B", "tide", false);
-        assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "tide"));
+        assign(&mut displays, monitors.into_iter(), "B", "vinyl", false);
+        assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "vinyl"));
         assign(&mut displays, monitors.into_iter(), "A", "koi", true);
         assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", ""));
     }
 
     #[test]
     fn rotation_goes_round() {
-        let ids = ["koi-pond", "tide", "vinyl"];
-        assert_eq!(next_in(&ids, "koi-pond"), Some("tide"));
+        let ids = ["koi-pond", "machine", "vinyl"];
+        assert_eq!(next_in(&ids, "koi-pond"), Some("machine"));
         assert_eq!(next_in(&ids, "vinyl"), Some("koi-pond"));
         assert_eq!(next_in(&ids, "gone"), Some("koi-pond"));
         assert_eq!(next_in(&[], "koi-pond"), None);
