@@ -182,7 +182,7 @@ try {
         # maximized window, can only be checked while signed in.
         [void](Test-Wallpaper 'koi-pond' panel.html '1')
         Check 'hides web wallpapers while the screen is locked' (-not ($hosts | Where-Object { [Win]::Showing($_) }))
-        [void](Test-Wallpaper 'aurora' panel.html '1')
+        [void](Test-Wallpaper 'tide' panel.html '1')
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         Check 'stops drawing shaders while the screen is locked' ($frames[0] -eq $frames[1])
         Start-Sleep 33
@@ -253,7 +253,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
 
         # Shader and scene wallpapers, drawn by gitwall itself: they should move, and stand still
         # while paused.
-        [void](Test-Wallpaper 'aurora' panel.html '1')
+        [void](Test-Wallpaper 'tide' panel.html '1')
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         Check 'draws a shader wallpaper' ($frames[0] -gt 0 -and $frames[0] -ne $frames[1])
         [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'paused', value: true}); 1")
@@ -261,7 +261,10 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'paused', value: false}); 1")
         Check 'stops drawing it while paused' ($frames[0] -gt 0 -and $frames[0] -eq $frames[1])
-        [void](Test-Wallpaper 'fireflies' panel.html '1')
+        $scene = "$dir\wallpapers\check-scene"
+        New-Item $scene -ItemType Directory | Out-Null
+        Set-Content "$scene\scene.json" '{ "size": [1920, 1080], "layers": [ { "gradient": ["#040817", "#243659"], "x": 960, "y": 540, "width": 1920, "height": 1080 }, { "image": "glow", "x": 960, "y": 540, "width": 400, "height": 400, "blend": "add", "animate": { "x": [[0, 600], [4, 1300], [8, 600]] } } ] }'
+        [void](Test-Wallpaper 'check-scene' panel.html '1')
         $frames = 1..2 | ForEach-Object { [Win]::Frame(); Start-Sleep 1 }
         Check 'draws a scene wallpaper' ($frames[0] -gt 0 -and $frames[0] -ne $frames[1])
 
@@ -337,7 +340,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         # other displays show a picture, which needs no graphics card.
         Add-Type -AssemblyName System.Windows.Forms
         $main = [Windows.Forms.Screen]::PrimaryScreen.DeviceName.Replace('\', '\\')
-        [void](Invoke-Page panel.html "send({cmd: 'set', display: '*', id: 'check #1 picture.jpg'}); send({cmd: 'set', display: '$main', id: 'aurora'}); 1")
+        [void](Invoke-Page panel.html "send({cmd: 'set', display: '*', id: 'check #1 picture.jpg'}); send({cmd: 'set', display: '$main', id: 'tide'}); 1")
         Start-Sleep 4
         $app.Refresh()
         $drawing = $app.PrivateMemorySize64

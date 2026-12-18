@@ -49,11 +49,11 @@ fn wallpaper(pixel: vec2f) -> vec3f {
 }
 ```
 
-`pixel` counts from the top-left corner of the monitor. `globals.time` is in seconds and stops while the wallpaper is paused. `globals.resolution` and `globals.mouse` are in pixels; `globals.mouse` is negative when mouse interaction is off. `audio(band)` gives the level of the sound the PC is playing, as with `--audio` above: `band` is 0 to 127 and the level is mostly 0 to 1. See [wallpapers/spectrum](../wallpapers/spectrum/shader.wgsl). A `LivelyProperties.json` next to `shader.wgsl` gives the shader its own settings in the panel, read as `settings.<name>`: a slider is an `f32`, a checkbox is 0.0 or 1.0, a dropdown is the chosen item's number as an `f32`, and a colour is a `vec3f`. They change while the wallpaper runs. The panel's settings (frame rate, brightness, pausing, clock and calendar) apply as they do to any wallpaper. If the shader has a mistake, gitwall shows the line and the error when you choose it, and writes them to `gitwall-log.txt` at startup.
+`pixel` counts from the top-left corner of the monitor. `globals.time` is in seconds and stops while the wallpaper is paused. `globals.resolution` and `globals.mouse` are in pixels; `globals.mouse` is negative when mouse interaction is off. `audio(band)` gives the level of the sound the PC is playing, as with `--audio` above: `band` is 0 to 127 and the level is mostly 0 to 1. The [cookbook](cookbook.md) has a recipe that follows the music. A `LivelyProperties.json` next to `shader.wgsl` gives the shader its own settings in the panel, read as `settings.<name>`: a slider is an `f32`, a checkbox is 0.0 or 1.0, a dropdown is the chosen item's number as an `f32`, and a colour is a `vec3f`. They change while the wallpaper runs. The panel's settings (frame rate, brightness, pausing, clock and calendar) apply as they do to any wallpaper. If the shader has a mistake, gitwall shows the line and the error when you choose it, and writes them to `gitwall-log.txt` at startup.
 
 ## Scenes
 
-A scene stacks pictures in layers, moves them with keyframes, shifts them as the mouse moves, and adds particles. `scene.json` describes it; see [wallpapers/fireflies](../wallpapers/fireflies/scene.json) for a full example.
+A scene stacks pictures in layers, moves them with keyframes, shifts them as the mouse moves, and adds particles. `scene.json` describes it; [the cookbook](cookbook.md) has more examples.
 
 ```json
 {

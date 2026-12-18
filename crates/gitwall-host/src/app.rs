@@ -1295,10 +1295,10 @@ mod tests {
 
     #[test]
     fn rotation_goes_round() {
-        let ids = ["aurora", "tide", "vinyl"];
-        assert_eq!(next_in(&ids, "aurora"), Some("tide"));
-        assert_eq!(next_in(&ids, "vinyl"), Some("aurora"));
-        assert_eq!(next_in(&ids, "gone"), Some("aurora"));
-        assert_eq!(next_in(&[], "aurora"), None);
+        let ids = ["koi-pond", "tide", "vinyl"];
+        assert_eq!(next_in(&ids, "koi-pond"), Some("tide"));
+        assert_eq!(next_in(&ids, "vinyl"), Some("koi-pond"));
+        assert_eq!(next_in(&ids, "gone"), Some("koi-pond"));
+        assert_eq!(next_in(&[], "koi-pond"), None);
     }
 }

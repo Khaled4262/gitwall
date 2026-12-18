@@ -38,24 +38,23 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] Koi Pond: the fish swim away from the mouse, and double-clicking a lily pad flips it.
 - [ ] Inside the Machine: hovering over the CPU shows your processor's name and how busy it is.
-- [ ] Tide: the colours part around the mouse. Fireflies: the hills shift as the mouse moves, and fireflies scatter from it.
+- [ ] Tide: the colours part around the mouse.
 - [ ] Turn off **Wallpaper reacts to the mouse**. The wallpaper stops reacting, and desktop icons still work.
 
 ## Live data
 
 - [ ] Inside the Machine: open a heavy app or game. The CPU and GPU readings go up and the fans speed up, roughly matching Task Manager.
 - [ ] Vinyl: play a song in Spotify or a browser. The record spins up, and the label shows the cover, title and artist. Pausing the song stops the record; stopping it lifts the arm.
-- [ ] Spectrum: with music playing, the bars follow it (bass in the middle, treble outwards) and the sun swells on the beat. With nothing playing, the bars breathe slowly. Unplugging headphones or switching the output device keeps it working within a second.
 
 ## Pausing
 
-- [ ] A full-screen video or game pauses the wallpaper behind it, Aurora, Spectrum and Fireflies included (their graphics card use in Task Manager drops to zero).
+- [ ] A full-screen video or game pauses the wallpaper behind it, Tide included (their graphics card use in Task Manager drops to zero).
 - [ ] On a laptop, unplug the charger. The wallpaper pauses.
 - [ ] Tray icon > **Pause** and the panel's **Pause** button stay in step: while paused, the button reads **Resume**.
 
 ## Panel
 
-- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check the clock and calendar on Koi Pond, Fireflies and a picture: gitwall draws them itself over each kind.
+- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check the clock and calendar on Koi Pond, Tide and a picture: gitwall draws them itself over each kind.
 - [ ] **Change wallpaper** set to 15 min moves each display on to the next wallpaper after 15 minutes (websites are skipped), and the panel shows the new one.
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.

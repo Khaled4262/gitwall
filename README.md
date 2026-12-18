@@ -4,17 +4,14 @@ A small, free live wallpaper player for Windows 10 and 11. It plays shaders, ani
 
 ![Koi Pond](wallpapers/koi-pond/preview.jpg)
 
-Seven wallpapers come built in:
+Four wallpapers come built in:
 
 - **Koi Pond**: koi in clear blue water. They swim away from your mouse, and double-clicking a lily pad flips it over to show a quote or a fact.
 - **Inside the Machine**: a working motherboard that shows how busy your own PC is. The fans speed up and data races faster as your CPU, graphics card, memory and network work harder, and hovering over a part shows its name and live reading.
 - **Vinyl**: a record player that spins while music plays in any app, such as Spotify, a browser or Media Player. The song's cover, title and artist are on the label.
-- **Aurora**: northern lights over a still lake.
 - **Tide**: slow layers of colour that roll past and part around your mouse.
-- **Fireflies**: a summer night over the hills. The fireflies scatter from your mouse, and the hills shift as it moves.
-- **Spectrum**: bars that dance to whatever your PC is playing, over a sun that swells with the bass.
 
-Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws these on the graphics card itself, with about a third of the memory of a web wallpaper and a few percent of one processor core. Still pictures are lighter still: gitwall shows them as a single bitmap that uses almost no processor time and about 15 MB.
+Tide is a shader: gitwall draws shaders and scenes on the graphics card itself, with about a third of the memory of a web wallpaper and a few percent of one processor core. Still pictures are lighter still: gitwall shows them as a single bitmap that uses almost no processor time and about 15 MB.
 
 ## Features
 
