@@ -11,7 +11,7 @@ use crate::picture::Picture;
 use crate::{calendar, input, system};
 use gitwall_render::Setting;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -791,7 +791,7 @@ impl App {
         self.rotated = Instant::now();
         // Websites are left out: they need the internet and can be anything.
         let ids: Vec<&str> = self.lib.iter().filter(|w| w.kind != Kind::Url).map(|w| w.id.as_str()).collect();
-        for s in &self.screens {
+        for s in self.screens.iter().filter(|s| !s.wallpaper.is_empty()) {
             if let Some(next) = next_in(&ids, &s.wallpaper) {
                 self.cfg.displays.insert(s.monitor.name.clone(), next.to_string());
             }
@@ -888,6 +888,7 @@ impl App {
             "paused": c.paused, "pauseOnCover": c.pause_on_cover, "pauseOnBattery": c.pause_on_battery,
             "autostart": system::autostart(), "fps": c.fps, "brightness": c.brightness,
             "icons": c.icons, "clock": c.clock, "calendar": c.calendar, "mouse": c.mouse, "rotate": c.rotate,
+            "theme": c.theme,
             "permissions": self.permissions(),
         });
         let _ = panel.evaluate_script(&format!("render({state})"));
@@ -985,7 +986,8 @@ impl App {
         let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
         match m["cmd"].as_str().unwrap_or_default() {
             "ready" => self.rescan(),
-            "set" => self.set_wallpaper(&text("display"), &text("id")),
+            "set" => self.set_wallpaper(&text("display"), &text("id"), false),
+            "show" => self.set_wallpaper(&text("display"), &text("id"), true),
             "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], m["once"].as_bool().unwrap_or(false)),
             "reset" => {
                 let id = text("id");
@@ -1008,6 +1010,10 @@ impl App {
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
             }
+            "quit" => {
+                let _ = self.proxy.send_event(Event::Signal(system::Signal::Quit));
+                return;
+            }
             "remove" => {
                 system::remove_shortcuts();
                 // A copy of its own deletes gitwall's data once gitwall has quit and let go of it.
@@ -1024,13 +1030,10 @@ impl App {
         self.push_state();
     }
 
-    fn set_wallpaper(&mut self, display: &str, id: &str) {
+    /// Show `id` on `display` (`*` for all of them). With `only`, the other displays show nothing.
+    fn set_wallpaper(&mut self, display: &str, id: &str, only: bool) {
         self.left_out.remove(id);
-        for s in &self.screens {
-            if display == "*" || display == s.monitor.name {
-                self.cfg.displays.insert(s.monitor.name.clone(), id.to_string());
-            }
-        }
+        assign(&mut self.cfg.displays, self.screens.iter().map(|s| s.monitor.name.as_str()), display, id, only);
         self.cfg.save();
         let problems = self.load_wallpapers();
         if !problems.is_empty() {
@@ -1135,6 +1138,10 @@ impl App {
                 c.mouse = on;
                 input::enable(on);
             }
+            "theme" => match value.as_str() {
+                Some(theme @ ("auto" | "dark" | "light")) => c.theme = theme.into(),
+                _ => return,
+            },
             _ => return,
         }
         self.cfg.save();
@@ -1158,6 +1165,11 @@ impl App {
             d.show_icons(true);
             d.restore_wallpaper();
         }
+        // A browser process that won't stop must not keep gitwall running: it ends after 5 seconds.
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(5));
+            std::process::exit(0);
+        });
     }
 }
 
@@ -1181,6 +1193,24 @@ fn shader_settings(cfg: &Config, w: &Wallpaper) -> Vec<(String, Setting)> {
             Some((name.clone(), setting))
         })
         .collect()
+}
+
+/// Choose `id` for `display` (`*` for every monitor in `monitors`). With `only`, the other monitors
+/// are left with no wallpaper.
+fn assign<'a>(
+    displays: &mut HashMap<String, String>,
+    monitors: impl Iterator<Item = &'a str>,
+    display: &str,
+    id: &str,
+    only: bool,
+) {
+    for name in monitors {
+        if display == "*" || display == name {
+            displays.insert(name.to_string(), id.to_string());
+        } else if only {
+            displays.insert(name.to_string(), String::new());
+        }
+    }
 }
 
 /// The wallpaper after `current` in `ids`, going round; the first one if `current` isn't there.
@@ -1291,6 +1321,18 @@ mod tests {
         let mut keys: Vec<&String> = settings.as_object().unwrap().keys().collect();
         keys.sort();
         assert_eq!(keys, ["brightness", "fps"]);
+    }
+
+    #[test]
+    fn a_display_can_be_chosen_alone() {
+        let mut displays = HashMap::new();
+        let monitors = ["A", "B"];
+        assign(&mut displays, monitors.into_iter(), "*", "koi", false);
+        assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "koi"));
+        assign(&mut displays, monitors.into_iter(), "B", "tide", false);
+        assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "tide"));
+        assign(&mut displays, monitors.into_iter(), "A", "koi", true);
+        assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", ""));
     }
 
     #[test]
