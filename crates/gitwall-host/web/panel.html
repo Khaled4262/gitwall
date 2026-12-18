@@ -1,62 +1,42 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https://gw.example; media-src https://gw.example">
-<title>gitwall</title><style>
-*{box-sizing:border-box}
-body{margin:0;font:13px "Segoe UI",system-ui,sans-serif;background:#16181d;color:#e8e8ea;padding:14px 16px;user-select:none}
-h1{font-size:16px;margin:0;flex:1}
-h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#8b90a0;margin:18px 0 8px}
-.top{display:flex;align-items:center;gap:8px}
-button{background:#262a33;color:inherit;border:1px solid #353a46;border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
-button:hover{background:#30353f}
-button.on{background:#2f6fed;border-color:#2f6fed}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
-#grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:236px;overflow:auto}
-.card{border-radius:8px;overflow:hidden;background:#20232b;cursor:pointer;border:2px solid transparent;position:relative}
-.card.on{border-color:#2f6fed}
-.card .img,.card video{aspect-ratio:16/9;width:100%;display:block;object-fit:cover;background:#2a2e38 center/cover}
-.card .img{display:flex;align-items:center;justify-content:center;color:#778;font-size:11px;text-transform:uppercase}
-.card .t{padding:5px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.add{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;aspect-ratio:auto;min-height:100px;color:#9aa;border:2px dashed #353a46}
-.add b{font-size:22px}
-.links{display:flex;gap:6px;margin-top:8px}
-.row{display:flex;align-items:center;justify-content:space-between;padding:7px 0}
-.seg{display:flex;gap:4px}
-.seg button{padding:4px 9px}
-input[type=range]{width:170px;accent-color:#2f6fed}
-.sw{appearance:none;width:34px;height:18px;border-radius:9px;background:#3a3f4b;position:relative;cursor:pointer;margin:0;transition:.15s}
-.sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.15s}
-.sw:checked{background:#2f6fed}.sw:checked::after{left:18px}
-details{margin-top:6px}summary{cursor:pointer;color:#8b90a0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin:12px 0 4px}
-label.p{display:block;margin:10px 0 4px;color:#aab}
-#side input[type=range]{width:100%}
-select,input[type=text]{width:100%;background:#262a33;color:inherit;border:1px solid #353a46;border-radius:4px;padding:5px}
-.muted{color:#889}
-#version{font-size:11px;font-weight:400}
-</style></head><body>
-<div class="top"><h1>gitwall <span class="muted" id="version"></span></h1><span class="muted">Paused</span><input type="checkbox" class="sw opt" id="paused"></div>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https://gw.example; media-src https://gw.example; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gitwall</title><link rel="stylesheet" href="panel.css"></head><body>
+<main id="page">
+<header class="top"><h1>gitwall <span id="version"></span></h1><button id="paused">Pause</button></header>
 <div class="chips" id="displays"></div>
 
 <h2>Wallpaper</h2>
-<div id="grid"></div>
-<div class="links"><button id="addUrl">+ Website</button><button id="folder">Open folder</button></div>
+<section class="panel">
+  <div id="grid"></div>
+  <div class="links"><button id="addUrl" aria-expanded="false" aria-controls="site">+ Website</button><button id="folder">Open folder</button></div>
+  <form id="site" hidden><label class="sr" for="url">Website address</label><input type="text" id="url" inputmode="url" placeholder="https://" spellcheck="false"><button>Add</button></form>
+</section>
 
 <h2>Screen</h2>
-<div class="row"><span>Frame rate</span><span class="seg" id="fps"></span></div>
-<div class="row"><span>Brightness</span><input type="range" id="brightness" min="0.1" max="1" step="0.05"></div>
-<div class="row"><span>Desktop icons</span><input type="checkbox" class="sw opt" id="icons"></div>
-<div class="row"><span>Clock</span><input type="checkbox" class="sw opt" id="clock"></div>
-<div class="row"><span>Calendar</span><input type="checkbox" class="sw opt" id="calendar"></div>
-<div class="row"><span>Change wallpaper</span><span class="seg" id="rotate"></span></div>
-<div class="row"><span>Wallpaper reacts to the mouse</span><input type="checkbox" class="sw opt" id="mouse"></div>
+<section class="panel">
+  <div class="row stack"><span>Frame rate</span><span class="seg" id="fps" role="group" aria-label="Frame rate"></span></div>
+  <label class="row"><span>Brightness</span><input type="range" id="brightness" min="0.1" max="1" step="0.05"></label>
+  <label class="row"><span>Desktop icons</span><input type="checkbox" class="sw opt" id="icons"></label>
+  <label class="row"><span>Clock</span><input type="checkbox" class="sw opt" id="clock"></label>
+  <label class="row"><span>Calendar</span><input type="checkbox" class="sw opt" id="calendar"></label>
+  <div class="row stack"><span>Change wallpaper</span><span class="seg" id="rotate" role="group" aria-label="Change wallpaper"></span></div>
+  <label class="row"><span>Wallpaper reacts to the mouse</span><input type="checkbox" class="sw opt" id="mouse"></label>
+</section>
 
-<details id="grantsBox"><summary>Wallpaper permissions</summary><div id="grants"></div></details>
-<details id="propsBox"><summary>Wallpaper settings</summary><div id="side"></div></details>
-<details><summary>More</summary>
-  <div class="row"><span>Pause behind full-screen apps</span><input type="checkbox" class="sw opt" id="pauseOnCover"></div>
-  <div class="row"><span>Pause on battery</span><input type="checkbox" class="sw opt" id="pauseOnBattery"></div>
-  <div class="row"><span>Start with Windows</span><input type="checkbox" class="sw opt" id="autostart"></div>
+<details name="more" id="grantsBox"><summary>Wallpaper permissions</summary><section class="panel" id="grants"></section></details>
+<details name="more" id="propsBox"><summary>Wallpaper settings</summary><section class="panel" id="side"></section></details>
+<details name="more"><summary>More</summary><section class="panel">
+  <label class="row"><span>Pause behind full-screen apps</span><input type="checkbox" class="sw opt" id="pauseOnCover"></label>
+  <label class="row"><span>Pause on battery</span><input type="checkbox" class="sw opt" id="pauseOnBattery"></label>
+  <label class="row"><span>Start with Windows</span><input type="checkbox" class="sw opt" id="autostart"></label>
   <div class="row"><span>Shortcut on the desktop</span><button id="desktopShortcut">Add</button></div>
-</details>
+  <div class="row"><span>Remove gitwall from this PC</span><button id="remove" class="hold" aria-describedby="removeNote">Hold to remove</button></div>
+  <p class="note" id="removeNote">gitwall quits, and its shortcuts, its start with Windows and its data in AppData go. The
+    wallpapers you added and your settings stay in the gitwall folder: delete that folder to remove them too.</p>
+</section></details>
+</main>
 <script src="panel.js"></script>
 </body></html>

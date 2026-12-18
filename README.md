@@ -23,7 +23,7 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 - Wallpapers run offline, and a wallpaper you add gets the internet or live data, such as the playing song, only once you allow it
 - Works with [Lively Wallpaper](https://github.com/rocksdanister/lively) `.zip` wallpapers, including their settings
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
-- Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction
+- Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction. It follows Windows' light or dark mode, works by keyboard, and stays still when Windows' animation effects are off
 - Pauses behind full-screen or maximized apps, on battery, while the screen is locked and over Remote Desktop, and frees memory while paused
 - Reloads a web wallpaper by itself if its page crashes or stops responding, and leaves out a wallpaper that keeps crashing until you choose it again
 - Portable: settings are saved next to the exe, so you can copy the folder to another PC
@@ -32,15 +32,21 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 
 1. Download `gitwall-<version>.zip` from [Releases](https://github.com/Khaled4262/gitwall/releases) and extract it.
 2. Run `gitwall.exe`. If Windows SmartScreen appears, click **More info**, then **Run anyway** (the app is not code-signed).
-3. The control panel opens. gitwall adds itself to the Start menu, and **More > Shortcut on the desktop** adds a desktop icon.
+3. The control panel opens. gitwall adds itself to the Start menu (again only if that shortcut is gone or opens another copy), and **More > Shortcut on the desktop** adds a desktop icon.
+
+To check that a zip was built by gitwall's own release workflow from the released code, run `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall` with the [GitHub CLI](https://cli.github.com).
 
 Open gitwall from the Start menu, the desktop shortcut or the tray icon to get back to the panel. Choose a display at the top (if you have more than one), then click a wallpaper to switch to it. To add your own, drop the files on the panel or click **Add files**. Closing the panel leaves the wallpaper running. To stop gitwall, right-click the tray icon and choose **Quit**.
 
 To update, run the new `gitwall.exe`. It replaces the running copy by itself, or says so if that copy doesn't close.
 
-If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It lists each monitor and where gitwall placed its window, and any wallpaper it left out and why: one that crashed or froze gitwall while loading isn't loaded at the next start, and one whose page stopped working three times in a minute isn't loaded again, until you choose it in the panel. If `gitwall-settings.json` can't be read, gitwall starts with its default settings and keeps the old file as `gitwall-settings.json.bad`.
+If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It holds gitwall's version, which kind of desktop Windows has, each monitor's name, size, position and scaling and where gitwall placed its window, and any problem, such as a wallpaper it left out and why: one that crashed or froze gitwall while loading isn't loaded at the next start, and one whose page stopped working three times in a minute isn't loaded again, until you choose it in the panel. Paths in it start at the gitwall folder (`.\`) or your user folder (`%USERPROFILE%`), so it doesn't show your Windows user name. If `gitwall-settings.json` can't be read, gitwall starts with its default settings and keeps the old file as `gitwall-settings.json.bad`.
 
 gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 already include.
+
+## Uninstall
+
+In the panel, open **More** and press and hold **Hold to remove** until it fills. gitwall puts your Windows wallpaper back and quits, and removes its Start menu and desktop shortcuts, its start with Windows, and its data in `%LOCALAPPDATA%\gitwall`: its pages, the browser profiles its wallpapers ran in, and the names of wallpapers it was loading. Then delete the gitwall folder, which holds `gitwall.exe`, your settings and the wallpapers you added. gitwall writes nowhere else.
 
 ## Making wallpapers
 
@@ -73,7 +79,7 @@ cargo build --release
 
 `cargo test` runs the unit tests. Before a release, follow [TESTING.md](TESTING.md): an automatic check of the running app, a measurement of every built-in wallpaper, then a short manual list.
 
-To make the release zip on Windows:
+To make the release zip on Windows, from a checkout with no uncommitted changes (add `-AllowDirty` to package them anyway, for a test):
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1
@@ -117,6 +123,10 @@ wallpapers/         built-in wallpapers (embedded into the exe)
 docs/               the wallpaper formats
 scripts/            release packaging and the app check
 ```
+
+## Security and privacy
+
+See [SECURITY.md](SECURITY.md) for what gitwall guards against and how to report a security problem privately, and [PRIVACY.md](PRIVACY.md) for what gitwall keeps and what wallpapers see.
 
 ## Contributing
 

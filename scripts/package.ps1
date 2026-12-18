@@ -1,8 +1,14 @@
 # Build the Windows release and zip it into dist\gitwall-<version>.zip.
 # Needs: Rust with the MSVC toolchain. Usage:
-#   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\package.ps1 [-AllowDirty]
+param([switch]$AllowDirty)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
+# A release holds only committed code, so anyone can check out what went into it. -AllowDirty
+# packages uncommitted changes too, for a test.
+if (-not $AllowDirty -and (git status --porcelain)) {
+    throw 'Commit or stash your changes first, or pass -AllowDirty to package them for a test.'
+}
 $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 
 # RUSTFLAGS replaces the flags in .cargo\config.toml, so it repeats them, then keeps local folder
@@ -12,7 +18,7 @@ $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { "$HOME\.cargo" }
 $env:RUSTFLAGS = "-C target-feature=+crt-static -C control-flow-guard " +
     "--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=gitwall --remap-path-prefix=$cargoHome=cargo -C link-arg=/PDBALTPATH:gitwall.pdb"
 $env:CARGO_TARGET_DIR = 'target\package'
-try { cargo build --release; if ($LASTEXITCODE) { throw 'Build failed' } }
+try { cargo build --locked --release; if ($LASTEXITCODE) { throw 'Build failed' } }
 finally { Remove-Item Env:RUSTFLAGS, Env:CARGO_TARGET_DIR }
 
 # The exe must have what .cargo\config.toml and build.rs ask for: the C runtime built in, Control

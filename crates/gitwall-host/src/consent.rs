@@ -87,6 +87,36 @@ pub fn describe(f: Feeds) -> String {
     lines.iter().filter(|(asked, _)| *asked).map(|(_, line)| *line).collect::<Vec<_>>().join("\n")
 }
 
+/// The buttons of the question `ask` shows.
+const ALLOW: i32 = 100;
+const DONT_ALLOW: i32 = 101;
+
+/// Show `question` with Allow and Don't allow, and wait for the answer: true for Allow. Don't
+/// allow is the default button, so Enter, like Esc or closing the question, gives a wallpaper
+/// nothing it asked for.
+pub fn ask(question: &str) -> bool {
+    use windows::Win32::UI::Controls::*;
+    use windows::core::{HSTRING, PCWSTR, w};
+    let question = HSTRING::from(question);
+    let buttons = [
+        TASKDIALOG_BUTTON { nButtonID: ALLOW, pszButtonText: w!("Allow") },
+        TASKDIALOG_BUTTON { nButtonID: DONT_ALLOW, pszButtonText: w!("Don't allow") },
+    ];
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
+        pszWindowTitle: w!("gitwall"),
+        Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_INFORMATION_ICON },
+        pszContent: PCWSTR(question.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: DONT_ALLOW,
+        ..Default::default()
+    };
+    let mut answer = 0;
+    unsafe { TaskDialogIndirect(&config, Some(&mut answer), None, None) }.is_ok() && answer == ALLOW
+}
+
 /// SHA-256 of a wallpaper's files, in hex: a single file, or every file in a folder with its
 /// name. Empty if Windows can't hash.
 pub fn fingerprint(path: &Path) -> String {
@@ -181,6 +211,70 @@ impl Drop for Sha256 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+    use windows::Win32::Foundation::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+
+    /// How a test answers the question `ask` shows.
+    #[derive(Clone, Copy, Debug)]
+    enum Answer {
+        Enter,
+        Escape,
+        ClickAllow,
+    }
+
+    /// Once a question on the thread `thread` has put the focus on one of its buttons, answer it
+    /// with `how`. Gives the text of that button, or what went wrong, after closing a question the
+    /// answer left open.
+    fn answer(thread: u32, how: Answer) -> Result<String, String> {
+        let started = Instant::now();
+        let focus = loop {
+            let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            let _ = unsafe { GetGUIThreadInfo(thread, &mut gui) };
+            if !gui.hwndFocus.is_invalid() && unsafe { GetAncestor(gui.hwndFocus, GA_ROOT) } != gui.hwndFocus {
+                break gui.hwndFocus;
+            }
+            if started.elapsed() > Duration::from_secs(10) {
+                let _ = unsafe { PostMessageW(Some(gui.hwndActive), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                return Err("none of the question's buttons got the focus".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let mut text = [0u16; 64];
+        let length = unsafe { GetWindowTextW(focus, &mut text) } as usize;
+        let question = unsafe { GetAncestor(focus, GA_ROOT) };
+        let key = |key| unsafe {
+            let _ = PostMessageW(Some(focus), WM_KEYDOWN, WPARAM(key), LPARAM(1));
+            let _ = PostMessageW(Some(focus), WM_KEYUP, WPARAM(key), LPARAM(0xC000_0001));
+        };
+        match how {
+            Answer::Enter => key(0x0D),
+            Answer::Escape => key(0x1B),
+            Answer::ClickAllow => unsafe {
+                let click = windows::Win32::UI::Controls::TDM_CLICK_BUTTON.0 as u32;
+                let _ = PostMessageW(Some(question), click, WPARAM(ALLOW as usize), LPARAM(0));
+            },
+        }
+        while unsafe { IsWindow(Some(question)) }.as_bool() {
+            if started.elapsed() > Duration::from_secs(20) {
+                let _ = unsafe { PostMessageW(Some(question), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+                return Err(format!("{how:?} left the question open"));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        Ok(String::from_utf16_lossy(&text[..length]))
+    }
+
+    #[test]
+    #[ignore = "needs an interactive desktop; scripts/check.ps1 runs it"]
+    fn only_a_click_on_allow_allows() {
+        for (how, allows) in [(Answer::Enter, false), (Answer::Escape, false), (Answer::ClickAllow, true)] {
+            let thread = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
+            let answerer = std::thread::spawn(move || answer(thread, how));
+            assert_eq!(ask("A test wallpaper asks to see how busy the PC is. Allow it?"), allows, "{how:?}");
+            assert_eq!(answerer.join().unwrap(), Ok("Don't allow".into()), "the button that has the focus at first");
+        }
+    }
 
     fn wallpaper(id: &str, kind: Kind, feeds: Feeds) -> Wallpaper {
         Wallpaper { id: id.into(), title: id.into(), kind, url: String::new(), thumb: None, props: None, feeds }

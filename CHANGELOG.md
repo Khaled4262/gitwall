@@ -13,18 +13,19 @@ The first release.
 - Web pages, videos, pictures, websites and Lively Wallpaper `.zip` files as wallpapers, with their settings.
 - Music-reactive wallpapers from the sound the PC plays: Lively's `--audio`, `audio(band)` in shaders and `music` in scene layers.
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day.
-- A control panel in the tray for the frame rate, brightness, desktop icons, clock, calendar and mouse interaction. Files dropped on it are added like **Add files**.
+- A control panel in the tray for the frame rate, brightness, desktop icons, clock, calendar and mouse interaction. Files dropped on it are added like **Add files**. It follows Windows' light or dark mode, works by keyboard, and stays still when Windows' animation effects are off.
 - Pausing behind full-screen and maximized apps, on battery, while the screen is locked and over Remote Desktop. A shader or scene hidden for 30 seconds stops using the graphics card.
 - Web wallpapers that crash or stop responding load again by themselves.
 - Portable settings, saved next to `gitwall.exe`.
 - `--bench`, which measures the CPU, graphics card and memory each built-in wallpaper uses.
 - [The wallpaper formats](docs/format.md) and [a cookbook](docs/cookbook.md) for making wallpapers.
+- **More > Hold to remove** in the panel removes gitwall's shortcuts, its start with Windows and its data in `%LOCALAPPDATA%\gitwall`, and quits; the README's Uninstall section says what else to delete.
 
 ### Security
 
 - The control panel takes orders only from its own page, and can't be sent to another one.
 - Websites are https only. **+ Website** adds nothing else, and gitwall leaves out a `.url` shortcut or `LivelyInfo.json` that points anywhere else, saying why.
-- The control panel and the media player run only their own scripts, and show pictures and videos only from the wallpapers folder.
+- The control panel and the media player run only their own scripts and styles, and show pictures and videos only from the wallpapers folder.
 - Only the panel window can load the control panel's page. The media player that shows videos and pictures has a host of its own.
 - A wallpaper's `LivelyInfo.json` can name only files inside the wallpaper's own folder. gitwall leaves out one that names another file on the PC or a network share, and says why in `gitwall-log.txt` or when it is added.
 - A scene shows only pictures from its own folder. One that names any other file doesn't load, and gitwall says why.
@@ -46,3 +47,10 @@ The first release.
 - `gitwall.exe` is built with Control Flow Guard and marked for hardware shadow stacks, so Windows stops more attempts to take over a running gitwall.
 - gitwall loads Windows DLLs from System32 only, never from its own folder, so a DLL saved next to `gitwall.exe` in Downloads can't run inside it. Shaders are compiled with Windows' own compiler, so gitwall no longer looks for DXC's `dxcompiler.dll`.
 - The release zip stores its paths with forward slashes, so it unpacks into a `gitwall` folder with any unzip tool.
+- Each release zip has a signed attestation that GitHub built it from the released code; check it with `gh attestation verify`.
+- `gitwall-log.txt` writes paths from the gitwall folder (`.\`) or the user's folder (`%USERPROFILE%`), so a log attached to an issue doesn't show the Windows user name.
+- gitwall makes its Start menu shortcut only when it's missing or opens another copy, instead of rewriting it at every start over any change made to it.
+- Every built-in web wallpaper has a Content Security Policy, as Koi Pond had: it runs only its own script files and loads nothing from anywhere, apart from the cover Vinyl gets with the song.
+- Inside the Machine shows the names Windows gives the PC's parts as text, so a name with markup in it can't change the page.
+- WebView2 keeps the crash reports of web wallpapers and websites, which hold what the page had in memory, in gitwall's browser profiles, which gitwall empties at every start, instead of sending them to Microsoft.
+- **Don't allow** is the default answer when a wallpaper asks for live data, so pressing Enter, like Esc or closing the question, allows nothing.

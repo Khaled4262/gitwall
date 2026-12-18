@@ -1,11 +1,13 @@
 # Automatic part of TESTING.md: runs the release build from a fresh folder and checks that it
 # starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
 # on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
-# loads a crashed web wallpaper again, draws the calendar over a page without giving it the
-# events, feeds live system and music data, but to an added wallpaper only once allowed, keeps an
-# added wallpaper offline until it may use the internet, frees the graphics card while hidden,
-# keeps its settings, leaves out a wallpaper it was still loading when it stopped, and quits
-# cleanly. While the screen is locked it checks that everything pauses instead of what plays.
+# loads a crashed web wallpaper again and keeps its crash dump on the PC until the next start,
+# draws the calendar over a page without giving it the events, feeds live system and music data,
+# but to an added wallpaper only once allowed, keeps an added wallpaper offline until it may use
+# the internet, frees the graphics card while hidden, keeps its settings, leaves out a wallpaper
+# it was still loading when it stopped, quits cleanly, and removes itself from the PC when asked.
+# While the screen is locked it checks that everything pauses instead of what plays. First it
+# runs the unit tests that need a desktop, which `cargo test` leaves out.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -125,9 +127,25 @@ function Stop-Gitwall($process) {
     $exited
 }
 
-# gitwall points the Start menu shortcut and the sign-in entry at the exe it runs; put them back afterwards.
+# Unit tests that need a desktop, which CI runners may not have: they are marked #[ignore], so
+# `cargo test` leaves them out, and run here, each as a check.
+$ErrorActionPreference = 'Continue'
+$tests = @(cargo test --locked --release --manifest-path "$PSScriptRoot\..\Cargo.toml" -- --ignored 2>&1 | ForEach-Object { "$_" })
+$ErrorActionPreference = 'Stop'
+$ran = @($tests -match '^test \S+ \.\.\. \S+$')
+foreach ($test in $ran) {
+    $null = $test -match '^test (\S+::)?(\S+) \.\.\. (\S+)$'
+    Check "$($Matches[2].Replace('_', ' ')) (unit test)" ($Matches[3] -eq 'ok')
+}
+if (-not $ran -or $LASTEXITCODE) { $tests -notmatch '^\s*(Compiling|Finished|Running|Doc-tests|running|test |$)' | Write-Host }
+if (-not $ran) { Check 'runs the unit tests that need a desktop' $false }
+
+# gitwall points its shortcuts and the sign-in entry at the exe it runs, and the last check removes
+# them; put them back afterwards.
 $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\gitwall.lnk"
 $linkBackup = if (Test-Path $link) { [IO.File]::ReadAllBytes($link) }
+$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'gitwall.lnk'
+$desktopBackup = if (Test-Path $desktopLink) { [IO.File]::ReadAllBytes($desktopLink) }
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runBackup = (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall
 
@@ -217,6 +235,15 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         if ($before) { Stop-Page $before[0]; Start-Sleep 5 }
         $after = @(Get-Pages koi-pond)
         Check 'loads a web wallpaper again after its page crashes' ($before -and $after.Count -eq $before.Count -and $after.id -notcontains $before[0].id)
+        # WebView2 keeps the page's crash dump in gitwall's browser profile and sends no report: in
+        # its crash database's settings.dat, uploads are off (bit 0 of byte 8) and none was tried
+        # (the time of the last try, from byte 16, is 0).
+        $crashpad = "$env:LOCALAPPDATA\gitwall\WebView2-offline\EBWebView\Crashpad"
+        $dumps = @(Get-ChildItem "$crashpad\reports" -Filter *.dmp -ErrorAction SilentlyContinue)
+        $db = if (Test-Path "$crashpad\settings.dat") { [IO.File]::ReadAllBytes("$crashpad\settings.dat") }
+        $sends = $db.Length -lt 24 -or ($db[8] -band 1) -or [BitConverter]::ToInt64($db, 16) -ne 0
+        Write-Host "      crash dumps: $($dumps.Count), uploads on or tried: $sends"
+        Check 'keeps the crash dump on this PC' ($dumps.Count -gt 0 -and -not $sends)
         # gitwall draws the calendar over the page in a window of its own: the page never gets the events.
         [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'calendar', value: true}); 1")
         Start-Sleep 2
@@ -336,6 +363,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     $app = Start-Gitwall
     $kept = Invoke-Page panel.html "[document.getElementById('clock').checked, document.querySelector('#fps .on').textContent].join()"
     Check 'keeps its settings and wallpaper after a restart' ($kept -eq 'true,60' -and (Invoke-Page example.com 'document.title'))
+    if ($dumps) { Check 'deletes crash dumps when it starts' (-not (Test-Path $dumps[0].FullName)) }
 
     # A wallpaper gitwall was still loading when it stopped, as if it had crashed gitwall, is left
     # out at the next start until it is chosen again.
@@ -348,10 +376,22 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     $none = -not (Get-Pages koi-pond)
     $again = (Test-Wallpaper 'koi-pond' koi-pond "document.querySelector('canvas').width") -gt 0
     Check 'leaves out a wallpaper that stopped gitwall while loading, until chosen again' ($left -and $none -and $again)
+
+    # Remove gitwall from the PC as the panel's button does once confirmed, with a desktop shortcut
+    # and the start with Windows to remove too. A second copy deletes the data once gitwall quits.
+    [void](Invoke-Page panel.html "send({cmd: 'desktopShortcut'}); send({cmd: 'opt', key: 'autostart', value: true}); 1")
+    Start-Sleep 1
+    $made = (Test-Path $desktopLink) -and (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall
+    try { [void](Invoke-Page panel.html "send({cmd: 'remove'}); 1") } catch {}
+    $quit = $app.WaitForExit(10000)
+    Get-Process gitwall -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+    $traces = (Test-Path $link) -or (Test-Path $desktopLink) -or (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall -or (Test-Path "$env:LOCALAPPDATA\gitwall")
+    Check 'removes itself from the PC when asked' ($made -and $quit -and -not $traces)
 } finally {
     if (-not $app.HasExited) { [void](Stop-Gitwall $app) }
     if ($linkBackup) { [IO.File]::WriteAllBytes($link, $linkBackup) } else { Remove-Item $link -ErrorAction SilentlyContinue }
-    if ($runBackup) { Set-ItemProperty $run gitwall $runBackup }
+    if ($desktopBackup) { [IO.File]::WriteAllBytes($desktopLink, $desktopBackup) } else { Remove-Item $desktopLink -ErrorAction SilentlyContinue }
+    if ($runBackup) { Set-ItemProperty $run gitwall $runBackup } else { Remove-ItemProperty $run gitwall -ErrorAction SilentlyContinue }
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host $(if ($failed) { "$failed check(s) failed" } elseif ($skipped) { 'All other checks passed. Run it again while signed in for the skipped ones.' } else { 'All checks passed. Now go through the rest of TESTING.md.' })

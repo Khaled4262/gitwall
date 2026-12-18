@@ -1,6 +1,9 @@
-//! Process-level Windows helpers: one running copy, shortcuts, start with Windows, battery state,
-//! and whether anyone can see the desktop.
-use std::path::PathBuf;
+//! Process-level Windows helpers: one running copy, shortcuts, start with Windows, removing
+//! gitwall from the PC, battery state, and whether anyone can see the desktop.
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
@@ -11,6 +14,9 @@ use windows::core::{GUID, HSTRING, Interface, w};
 
 /// Command-line flag used when Windows starts gitwall at sign-in.
 pub const BACKGROUND_FLAG: &str = "--background";
+/// Command-line flag, followed by a process id, for the copy that deletes gitwall's data once that
+/// process has quit (see `remove_data`).
+pub const REMOVE_FLAG: &str = "--remove-data";
 
 /// What a running copy is asked to do by a newly started one.
 #[derive(Clone, Copy)]
@@ -99,23 +105,75 @@ pub enum Place {
     Desktop,
 }
 
-/// Create (or refresh) a "gitwall" shortcut to this exe.
-pub fn create_shortcut(place: Place) -> windows::core::Result<()> {
+/// Where gitwall's shortcut in `place` goes.
+fn shortcut(place: Place) -> Option<PathBuf> {
     let id = match place {
         Place::StartMenu => FOLDERID_Programs,
         Place::Desktop => FOLDERID_Desktop,
     };
-    let dir = known_folder(&id).ok_or(windows::core::Error::from(E_FAIL))?;
-    let exe = std::env::current_exe().map_err(|_| windows::core::Error::from(E_FAIL))?;
+    Some(known_folder(&id)?.join("gitwall.lnk"))
+}
+
+/// Make sure `place` has a "gitwall" shortcut that opens this exe.
+pub fn create_shortcut(place: Place) -> windows::core::Result<()> {
+    let fail = || windows::core::Error::from(E_FAIL);
+    let exe = std::env::current_exe().map_err(|_| fail())?;
+    ensure_shortcut(&shortcut(place).ok_or_else(fail)?, &exe)
+}
+
+/// Write a shortcut at `path` that opens `exe`, unless one does already: rewriting it at every
+/// start would undo what the user changed in it, such as a key that opens it.
+fn ensure_shortcut(path: &Path, exe: &Path) -> windows::core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let file = link.cast::<IPersistFile>()?;
+        let path = HSTRING::from(path.as_os_str());
+        let mut target = [0u16; MAX_PATH as usize];
+        if file.Load(&path, STGM_READ).and_then(|()| link.GetPath(&mut target, std::ptr::null_mut(), 0)).is_ok() {
+            let end = target.iter().position(|&c| c == 0).unwrap_or(target.len());
+            if OsString::from_wide(&target[..end]).eq_ignore_ascii_case(exe) {
+                return Ok(());
+            }
+        }
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         link.SetPath(&HSTRING::from(exe.as_os_str()))?;
         if let Some(folder) = exe.parent() {
             link.SetWorkingDirectory(&HSTRING::from(folder.as_os_str()))?;
         }
         link.SetDescription(w!("Live wallpapers for Windows"))?;
-        link.cast::<IPersistFile>()?.Save(&HSTRING::from(dir.join("gitwall.lnk").as_os_str()), true)
+        link.cast::<IPersistFile>()?.Save(&path, true)
+    }
+}
+
+/// Take gitwall's shortcuts and its start with Windows off this PC.
+pub fn remove_shortcuts() {
+    set_autostart(false);
+    for place in [Place::StartMenu, Place::Desktop] {
+        if let Some(path) = shortcut(place) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Once the process `pid` has quit, delete the folders gitwall keeps in `data`, and `data` if that
+/// leaves it empty. Its browser processes quit soon after it but hold their files until then, so
+/// this tries again for a while.
+pub fn remove_data(pid: u32, data: &Path) {
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(process, 30_000);
+            let _ = CloseHandle(process);
+        }
+    }
+    // Only gitwall's own folders: someone may have put the gitwall folder itself in `data`.
+    let folders = ["web", "WebView2", "WebView2-offline", "loading"].map(|f| data.join(f));
+    for _ in 0..40 {
+        if folders.iter().all(|f| std::fs::remove_dir_all(f).is_ok() || !f.exists()) {
+            let _ = std::fs::remove_dir(data);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
 }
 
@@ -196,6 +254,41 @@ pub fn on_battery() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_is_written_only_when_missing_or_opening_another_program() {
+        let dir = std::env::temp_dir().join("gitwall-test-shortcut");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, one, two) = (dir.join("gitwall.lnk"), dir.join("one.exe"), dir.join("two.exe"));
+        let modified = || std::fs::metadata(&path).and_then(|m| m.modified()).unwrap();
+        ensure_shortcut(&path, &one).unwrap();
+        let old = std::time::SystemTime::UNIX_EPOCH;
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(old).unwrap();
+        ensure_shortcut(&path, &one).unwrap();
+        assert_eq!(modified(), old, "a shortcut that opens this program is kept as it is");
+        ensure_shortcut(&path, &two).unwrap();
+        assert_ne!(modified(), old, "one that opens another program is replaced");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removing_gitwall_deletes_only_its_own_data() {
+        let data = std::env::temp_dir().join("gitwall-test-remove");
+        let _ = std::fs::remove_dir_all(&data);
+        for folder in ["web", "WebView2", "loading"] {
+            std::fs::create_dir_all(data.join(folder).join("inside")).unwrap();
+        }
+        std::fs::write(data.join("gitwall.exe"), b"").unwrap();
+        let mut quit = std::process::Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
+        remove_data(quit.id(), &data);
+        quit.wait().unwrap();
+        let left: Vec<_> = std::fs::read_dir(&data).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["gitwall.exe"]);
+        std::fs::remove_file(data.join("gitwall.exe")).unwrap();
+        remove_data(quit.id(), &data);
+        assert!(!data.exists(), "an emptied data folder goes too");
+    }
 
     #[test]
     fn a_copy_that_does_not_quit_is_not_joined_by_a_second() {

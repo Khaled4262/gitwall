@@ -4,7 +4,7 @@ Thanks for helping with gitwall. This page covers how changes get from an idea t
 
 ## Build and test
 
-You need Windows 10 or 11 and Rust with the MSVC toolchain.
+You need Windows 10 or 11 and Rust with the MSVC toolchain. `rust-toolchain.toml` names the Rust release gitwall is built with, and rustup fetches it the first time you build.
 
 ```
 cargo fmt --check
@@ -12,7 +12,7 @@ cargo clippy --release --all-targets -- -D warnings
 cargo test --release
 ```
 
-GitHub runs the same three checks on every push and pull request. Changes to the app also need the app check, which runs gitwall on your desktop for about two minutes (see [TESTING.md](TESTING.md)):
+GitHub runs the same three checks on every push and pull request, with `--locked`: it builds with the versions in `Cargo.lock`, so commit `Cargo.lock` with any change to a dependency. It also checks the dependencies with [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) against `deny.toml`: no known security advisories, only the licences listed there, and crates from crates.io only. To run that check yourself, `cargo install cargo-deny --locked`, then `cargo deny --locked check`. Changes to the app also need the app check, which runs gitwall on your desktop for about two minutes (see [TESTING.md](TESTING.md)):
 
 ```
 cargo build --release
@@ -36,9 +36,17 @@ Remove the folder once the branch is merged: `git worktree remove ..\gitwall-rot
 
 Each commit makes one change and leaves the build passing.
 
+Turn on gitwall's commit hooks once in each clone:
+
+```
+git config core.hooksPath scripts/hooks
+```
+
+Before each commit they stop anything you probably don't mean to publish: a path with your user name in it, an email address other than a no-reply or example one, a file over 5 MB, a picture, video or sound outside `wallpapers/`, or a commit address other than your [GitHub no-reply address](https://github.com/settings/emails). To keep words of your own out as well, such as a client's or employer's name, put them in `.git/info/private-patterns`, which git never commits: one extended regular expression per line, matched in any case against the files, their names and the commit message. GitHub runs the same checks of the files on every push.
+
 - The first line says what the commit does, in at most 72 characters, starting with a verb: "Add wallpaper rotation", "Fix the clock on a second monitor".
 - After a blank line, the body says why, and anything a reviewer could not tell from the diff.
-- Stage files by name or with `git add -A`. `git commit -a` leaves out new files.
+- Stage files by name, or with `git add -A` once `git status` lists only files you mean to publish: it stages every new file in the folder, such as a wallpaper or calendar of your own. `git commit -a` leaves out new files.
 
 ## Pull requests
 
@@ -57,4 +65,4 @@ Open the pull request against `main` and fill in its checklist. It can be merged
    git push origin v0.2.0
    ```
 
-4. GitHub builds the zip and opens a draft release with that version's changelog section and the zip's SHA-256. Check the draft, then publish it.
+4. GitHub builds the zip, attests that it built it from the tag, and opens a draft release with that version's changelog section, the zip's SHA-256 and how to check the attestation. Check the draft, then publish it.

@@ -8,6 +8,19 @@ gitwall-settings.json
 gitwall-log.txt
 gitwall-bench.txt
 
+# Personal files: calendars, web shortcuts, git bundles and videos. A video meant for a bundled
+# wallpaper needs `git add -f`.
+calendar.json
+*.url
+*.bundle
+*.avi
+*.m4v
+*.mkv
+*.mov
+*.mp4
+*.webm
+*.wmv
+
 # OS and editor files
 Thumbs.db
 desktop.ini

@@ -1,38 +1,81 @@
-# Checks every push and pull request: formatting, lints, the build and the unit tests. A tag such
-# as v0.2.0 also builds the release zip and publishes it as a draft GitHub release to review, with
-# that version's section of CHANGELOG.md as its notes.
+# Checks every push and pull request: formatting, lints, the build, the unit tests, the
+# dependencies (see deny.toml) and the files for private details (see scripts/hooks/pre-commit).
+# A tag such as v0.2.0 also builds the release zip and publishes it as a draft GitHub release to
+# review, with that version's section of CHANGELOG.md as its notes.
 # The app check (scripts/check.ps1) and --bench need a real desktop, so they stay steps before
-# releases (see TESTING.md).
+# releases (see TESTING.md). Actions are pinned to a commit, which, unlike a tag, can't be moved
+# to other code; Dependabot proposes newer ones (see dependabot.yml).
 name: CI
 
 on:
   push:
   pull_request:
 
+# Each job may read the code and nothing more, unless it says otherwise.
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        # Leave no token in .git/config for build scripts and later steps to find.
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+          persist-credentials: false
+      # The Rust release, clippy and rustfmt named in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --check
-      - run: cargo clippy --release --all-targets -- -D warnings
+      # --locked: build with the versions in Cargo.lock, or fail if it is out of date.
+      - run: cargo clippy --locked --release --all-targets -- -D warnings
       # The runner has no graphics card: the shader test uses Windows' software renderer (WARP).
-      - run: cargo test --release
+      # Tests that need a desktop are marked #[ignore]: scripts/check.ps1 runs them.
+      - run: cargo test --locked --release
+
+  # Dependencies against deny.toml: security advisories, licences, versions and sources.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # A fixed version, built from crates.io into a folder outside the project.
+      - run: cargo install cargo-deny --locked --version 0.22.3 --root "$RUNNER_TEMP/cargo-deny"
+      - run: '"$RUNNER_TEMP/cargo-deny/bin/cargo-deny" --locked check'
+
+  # The commit hook's checks of the files, for commits made without it: paths with a user name in
+  # them, email addresses, large files, and media outside wallpapers/.
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: sh scripts/hooks/pre-commit --files
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: check
+    needs: [check, deny, privacy]
     runs-on: windows-latest
+    # Creating the draft release needs to write to the repository, and attesting the zip needs a
+    # token to sign with and the right to store the attestation.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
       - run: powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+      # A signed statement that this workflow built the zip from this commit, which anyone can
+      # check with `gh attestation verify`.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/gitwall-*.zip
       - name: Publish a draft release with the zip, its changelog section and its SHA-256
         shell: pwsh
         env:
@@ -47,5 +90,6 @@ jobs:
           # Links in the changelog are relative to the repository; make them work on the release page.
           $notes = $section.Groups[1].Value.Trim() -replace '\]\((?!https?:|#)', "](https://github.com/$env:GITHUB_REPOSITORY/blob/$tag/"
           $notes += "`n`nTo install, see the [README](https://github.com/$env:GITHUB_REPOSITORY#install).`n`n**SHA-256** of ``$($zip.Name)``: ``$((Get-FileHash $zip).Hash)``"
+          $notes += "`n`nTo check that GitHub built the zip from this release's code: ``gh attestation verify $($zip.Name) --repo $env:GITHUB_REPOSITORY``"
           Set-Content notes.md $notes
           gh release create $tag $zip.FullName --draft --title "gitwall $tag" --notes-file notes.md

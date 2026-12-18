@@ -1,0 +1,6 @@
+# The Rust release that builds and checks gitwall, here and on GitHub. Change it on purpose, in a
+# commit of its own, after a release's notes and the checks.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

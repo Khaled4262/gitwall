@@ -1,0 +1,79 @@
+/* Three colors a theme: the background, one main color (headings, labels, links, outlines) and one
+   accent, only for glows and hovers. --ink is the main color as a fill, under --on-ink text. */
+:root{color-scheme:dark;--bg:#1e1f24;--text:#ececf1;--main:#b9a3ff;--ink:#6d3df0;--on-ink:#fff;--accent:#c6f432}
+@media (prefers-color-scheme:light){
+  :root{color-scheme:light;--bg:#f6f7fb;--text:#1d1b22;--main:#b0126b;--ink:#c8177a;--on-ink:#fff;--accent:#ff3d9a}
+}
+*{box-sizing:border-box}
+html{background:var(--bg) radial-gradient(color-mix(in srgb,var(--main) 30%,transparent) 1px,transparent 1.5px) 0 0/16px 16px}
+body{margin:0;padding:12px;font:13px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--text);user-select:none}
+main{width:min(100%,368px);margin:0 auto;transition:translate .45s cubic-bezier(.2,1.6,.4,1)}
+main.pull{transition:none}
+
+/* Plain headers. Where there is no panel, the dots stop around the text. */
+h1,h2,summary,.chips{width:fit-content;background:var(--bg);color:var(--main);box-shadow:0 0 0 6px var(--bg)}
+h1{font-size:16px;margin:0}
+#version{font-size:11px;font-weight:400}
+h2,summary{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:16px 0 6px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;list-style:none;margin:8px 0 0}
+summary::before{content:"+";width:14px}
+details[open]>summary::before{content:"\2212"}
+.panel{background:var(--bg);border:1px solid color-mix(in srgb,var(--main) 35%,transparent);border-radius:10px;padding:4px 12px;margin-bottom:4px}
+.panel>#grid{margin-top:8px}
+
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+
+/* Every button: an outline and underglow in the main color, the accent on hover. Targets are 44px. */
+button{min-height:44px;min-width:44px;padding:0 14px;font:inherit;color:var(--main);background:var(--bg);
+  border:1px solid var(--main);border-radius:8px;box-shadow:0 4px 12px -6px var(--main);cursor:pointer;
+  transition:box-shadow .15s,border-color .15s,translate .15s}
+button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
+@media (hover:hover){
+  button:hover,.card:hover{border-color:var(--accent);box-shadow:0 6px 18px -6px var(--accent)}
+}
+:focus-visible{outline:2px solid var(--main);outline-offset:2px}
+
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+label.row{cursor:pointer}
+.row+.row{border-top:1px solid color-mix(in srgb,var(--main) 15%,transparent)}
+.row.stack{flex-direction:column;align-items:stretch;gap:6px;padding:8px 0}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.seg button{padding:0 4px}
+.links{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.links button{flex:1}
+#site{display:flex;gap:6px;margin-bottom:8px}
+#site[hidden]{display:none}
+
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:248px;overflow:auto;padding:2px}
+.card{display:flex;flex-direction:column;padding:0;overflow:hidden;color:var(--text);text-align:left}
+.card[aria-pressed=true]{background:var(--bg);color:var(--text);border:2px solid var(--ink)}
+.card img,.card video,.card .img{aspect-ratio:16/9;width:100%;display:block;object-fit:cover}
+.card .img{display:flex;align-items:center;justify-content:center;color:var(--main);font-size:11px;text-transform:uppercase}
+.card .t{padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.card.add{align-items:center;justify-content:center;min-height:100px;color:var(--main);border-style:dashed}
+.card.add b{font-size:22px;font-weight:400}
+
+input{font:inherit;color:var(--text);accent-color:var(--ink)}
+input[type=range]{width:160px;min-height:44px;margin:0}
+#side input[type=range]{width:100%}
+select,input[type=text]{width:100%;min-height:44px;background:var(--bg);color:var(--text);
+  border:1px solid var(--main);border-radius:8px;padding:0 10px;font:inherit}
+.sw{appearance:none;flex:none;width:40px;height:22px;border-radius:11px;margin:0;cursor:pointer;position:relative;
+  background:var(--bg);border:1px solid var(--main);transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--main);transition:left .15s}
+.sw:checked{background:var(--ink);border-color:var(--ink)}
+.sw:checked::after{left:21px;background:var(--on-ink)}
+label.p{display:block;margin:10px 0 0;color:var(--main)}
+.note{margin:0 0 10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* Hold to confirm: the button fills over 0.8 s, and lets go if released early. */
+.hold{position:relative;overflow:hidden;isolation:isolate}
+.hold::before{content:"";position:absolute;inset:0;z-index:-1;background:color-mix(in srgb,var(--ink) 45%,transparent);
+  transform:scaleX(0);transform-origin:left;transition:transform .2s}
+.hold.holding::before{transform:none;transition:transform .8s linear}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important}
+}

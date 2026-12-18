@@ -238,6 +238,7 @@ const BUNDLED: &[(&str, &[u8], bool)] = &[
     ("koi-pond/preview.jpg", include_bytes!("../../../wallpapers/koi-pond/preview.jpg"), true),
     ("koi-pond/quotes.js", include_bytes!("../../../wallpapers/koi-pond/quotes.js"), false),
     ("inside-the-machine/index.html", include_bytes!("../../../wallpapers/inside-the-machine/index.html"), true),
+    ("inside-the-machine/machine.js", include_bytes!("../../../wallpapers/inside-the-machine/machine.js"), true),
     (
         "inside-the-machine/LivelyInfo.json",
         include_bytes!("../../../wallpapers/inside-the-machine/LivelyInfo.json"),
@@ -250,6 +251,7 @@ const BUNDLED: &[(&str, &[u8], bool)] = &[
     ),
     ("inside-the-machine/preview.jpg", include_bytes!("../../../wallpapers/inside-the-machine/preview.jpg"), true),
     ("vinyl/index.html", include_bytes!("../../../wallpapers/vinyl/index.html"), true),
+    ("vinyl/vinyl.js", include_bytes!("../../../wallpapers/vinyl/vinyl.js"), true),
     ("vinyl/LivelyInfo.json", include_bytes!("../../../wallpapers/vinyl/LivelyInfo.json"), true),
     ("vinyl/LivelyProperties.json", include_bytes!("../../../wallpapers/vinyl/LivelyProperties.json"), true),
     ("vinyl/preview.jpg", include_bytes!("../../../wallpapers/vinyl/preview.jpg"), true),

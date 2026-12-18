@@ -1,0 +1,32 @@
+# What gitwall's dependencies may be, checked by `cargo deny check` in CI: free of known security
+# advisories, under licences that suit an MIT program, with no open-ended versions, and from
+# crates.io only.
+
+[graph]
+# gitwall builds for Windows only; the lock file's other crates are for other systems.
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+# Vulnerable, unsound and unmaintained crates fail the check, and so does a version its authors
+# withdrew from crates.io.
+yanked = "deny"
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "ISC", "Unicode-3.0", "Zlib"]
+confidence-threshold = 0.93
+
+[licenses.private]
+# gitwall's own crates, which aren't published.
+ignore = true
+
+[bans]
+# Two versions of one crate only cost build time, so they are listed, not refused.
+multiple-versions = "warn"
+# A dependency on any version at all could become any code at all.
+wildcards = "deny"
+# gitwall's own crates refer to each other by path.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
