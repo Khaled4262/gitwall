@@ -1,49 +1,88 @@
 # gitwall
 
-A small, free live wallpaper player for Windows 10 and 11. It plays shaders, animated scenes, web pages, videos and pictures behind your desktop icons, one per monitor. It's a download of about 2 MB with no installer, and it pauses itself when you don't need it.
+[![CI](https://github.com/Khaled4262/gitwall/actions/workflows/ci.yml/badge.svg)](https://github.com/Khaled4262/gitwall/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Khaled4262/gitwall)](https://github.com/Khaled4262/gitwall/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![Koi Pond](wallpapers/koi-pond/preview.jpg)
+A small, free live wallpaper player for Windows 10 and 11.
 
-Three wallpapers come built in:
+![Koi Pond, one of the three built-in wallpapers](wallpapers/koi-pond/preview.jpg)
+*Figure: Koi Pond playing behind the desktop icons.*
 
-- **Koi Pond**: koi in clear blue water that swim away from your mouse. Double-click a lily pad to flip it over to a quote or a fact.
-- **Inside the Machine**: the motherboard of a flagship PC. Its fans speed up and data races faster as your CPU, graphics card, memory and network work harder.
-- **Vinyl**: a record player that spins while music plays in any app, with the song's cover, title and artist on the label. Its knob sets the PC's volume, once you allow it.
+## What is this?
 
-## Features
+gitwall plays shaders, animated scenes, web pages, videos and pictures behind your desktop icons, one per monitor. It is a 2 MB portable download with no installer, and it pauses itself behind full-screen apps, on battery and while the screen is locked. Web wallpapers run offline, and get the internet or live data only once you allow it.
 
-- Plays WGSL shaders, scenes, HTML wallpapers, videos, pictures and websites, and Lively Wallpaper `.zip` files with their settings
-- Music-reactive: gitwall hears what your PC plays, never the microphone
-- Private: wallpapers run offline, and one you add gets the internet or live data, such as the playing song, only once you allow it
-- A different wallpaper on each monitor, or a new one every 1, 3 or 24 hours
-- A control panel in the tray with light and dark themes. **Ctrl K** opens a command box that runs everything in it from the keyboard
-- Pauses behind full-screen apps, on battery and while the screen is locked, and frees memory while paused
-- Portable: settings are saved next to the exe
-
-## Install
+## Quick start
 
 1. Download `gitwall-<version>.zip` from [Releases](https://github.com/Khaled4262/gitwall/releases) and extract it.
-2. Run `gitwall.exe`. If Windows SmartScreen appears, click **More info**, then **Run anyway** (the app is not code-signed).
-3. The control panel opens. Open it again from the Start menu or the tray icon.
+2. Run `gitwall.exe`. If SmartScreen appears, click **More info**, then **Run anyway** (the app is not code-signed).
+3. The control panel opens. Reopen it from the tray icon or the Start menu.
 
-To check that GitHub built a zip from the released code, run `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall`. To update, run the new `gitwall.exe`: it replaces the running copy. gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 already include.
+Requires the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 include. To update, run the new `gitwall.exe`: it replaces the running copy. To verify a download, run `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall`.
 
-## Using it
+![The control panel in its dark theme](docs/screenshots/panel-dark.png)
+*Figure: the control panel, with the wallpaper list, display buttons and settings.*
 
-- **All displays** shows the wallpaper on every monitor. **Display 1**, **Display 2** and so on show it on that display alone, and clicking a wallpaper then changes that display.
-- Drop files on the panel, or click **Add files**, to add your own. Closing the panel leaves the wallpaper running.
-- **Hold to quit** at the bottom of the panel stops it (your desktop shortcut stays). The tray icon's **Quit** does the same.
-- If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It holds your monitors' sizes and scaling and any problem gitwall found, with your user name left out.
+- **All displays** shows a wallpaper on every monitor. **Display 1**, **Display 2** and so on show it on that display alone.
+- Drop files on the panel, or click **Add files**, to add your own: `.wgsl`, `scene.json`, web pages, videos, pictures, `.url` shortcuts and Lively Wallpaper `.zip` files.
+- **Ctrl K** opens a command box that runs everything in the panel from the keyboard.
 
-## Uninstall
+![The Ctrl K command box listing panel commands](docs/screenshots/command-box.png)
+*Figure: Ctrl K, typing narrows the list and Enter runs the command.*
 
-In the panel, open **More** and hold **Hold to delete** until it fills. gitwall puts your Windows wallpaper back, quits, and removes its shortcuts, its start with Windows and its data in `%LOCALAPPDATA%\gitwall`. Then delete the gitwall folder, which holds the exe, your settings and the wallpapers you added.
+- **Hold to quit** stops gitwall and keeps your desktop shortcut. **More > Hold to delete** removes gitwall's shortcuts, start with Windows and data (`%LOCALAPPDATA%\gitwall`), then you delete the folder.
 
-## Making wallpapers
+Built in: **Koi Pond** (fish that swim away from your mouse), **Inside the Machine** (a PC motherboard that reacts to your CPU, graphics card, memory and network use) and **Vinyl** (a record player that shows the song playing in any app, with a knob for the PC's volume once you allow it).
 
-A wallpaper is a file or a folder inside `wallpapers/`: a WGSL shader, a `scene.json`, a web page, a video, a picture or a website (a `.url` shortcut). [docs/format.md](docs/format.md) describes every format, and [docs/cookbook.md](docs/cookbook.md) has short recipes.
+## How it works
 
-The clock and calendar are drawn by gitwall over any wallpaper, so wallpapers never see your events. The calendar reads `calendar.json` next to the exe:
+```mermaid
+flowchart LR
+    Tray["Tray icon and control panel"] --> App["App: settings and wallpapers per monitor"]
+    App --> Desktop["Windows behind the desktop icons"]
+    App --> Native["Shaders and scenes, drawn with wgpu"]
+    App --> Web["Web pages and videos, in WebView2"]
+    App --> Pic["Pictures"]
+    Feeds["Live data: system use, song, sound levels"] --> Consent{"Allowed by the user?"}
+    Consent -- yes --> Web
+    Consent -- yes --> Native
+```
+*Figure: one app places a window per monitor and fills it with the kind of wallpaper chosen. Live data reaches a wallpaper only through the permission check.*
+
+```mermaid
+sequenceDiagram
+    participant W as Wallpaper
+    participant A as gitwall
+    participant U as User
+    W->>A: Is shown, asks for live data in LivelyInfo.json
+    A->>U: Shows a question, Don't allow is the default
+    U-->>A: Allow
+    A->>W: Reloads it, now with the data it asked for
+    loop While shown and not paused
+        A->>W: Sends readings, the song, sound levels
+    end
+```
+*Figure: a wallpaper gets live data only after the user allows it, and again after any of its files change.*
+
+The code is a Cargo workspace: `gitwall-host` (the app), `gitwall-render` (GPU drawing with wgpu) and `gitwall-scene` (layers, keyframes and particles). [CONTRIBUTING.md](CONTRIBUTING.md) has the file-by-file layout.
+
+## Configuration
+
+There are no environment variables. Settings are in the panel and saved to `gitwall-settings.json` next to the exe, so the folder is portable.
+
+| Setting | Default |
+| --- | --- |
+| Frame rate (30, 60, 120 or Max) | 30 |
+| Brightness | 100% |
+| Desktop icons | on |
+| Clock, Calendar | off |
+| Wallpaper reacts to the mouse | on |
+| Change wallpaper (Off, 1, 3 or 24 hours) | Off |
+| Pause behind full-screen apps, Pause on battery | on |
+| Theme (follows Windows until you press the theme button) | auto |
+
+The calendar reads `calendar.json` next to the exe. gitwall draws the events itself, so wallpapers never see them:
 
 ```json
 { "events": [
@@ -52,10 +91,38 @@ The clock and calendar are drawn by gitwall over any wallpaper, so wallpapers ne
 ] }
 ```
 
-## Building
+`gitwall.exe --bench [seconds]` shows each built-in wallpaper in turn and writes its CPU, graphics card and memory use to `gitwall-bench.txt`. If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` to an [issue](https://github.com/Khaled4262/gitwall/issues).
 
-gitwall is written in Rust. On Windows, with the MSVC toolchain, run `cargo build --release`. [CONTRIBUTING.md](CONTRIBUTING.md) covers testing, the layout of the code, packaging and releases, and [TESTING.md](TESTING.md) lists the checks before a release.
+## Making wallpapers
 
-## More
+A wallpaper is a file or folder in `wallpapers/`. [docs/format.md](docs/format.md) describes every format and the live data a page can ask for, and [docs/cookbook.md](docs/cookbook.md) has short shader and scene recipes. The smallest shader, saved as `wallpapers/wash.wgsl`:
 
-[SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md) · [CHANGELOG.md](CHANGELOG.md) · MIT [license](LICENSE)
+```wgsl
+fn wallpaper(pixel: vec2f) -> vec3f {
+    let uv = pixel / globals.resolution;
+    return 0.5 + 0.4 * cos(globals.time * 0.1 + uv.xyx * 2.0 + vec3f(0.0, 2.0, 4.0));
+}
+```
+
+## Development
+
+Needs Windows 10 or 11 and Rust with the MSVC toolchain (`rust-toolchain.toml` pins the version).
+
+```
+cargo build --release
+cargo fmt --check
+cargo clippy --release --all-targets -- -D warnings
+cargo test --release
+powershell -ExecutionPolicy Bypass -File scripts\check.ps1   # runs the app on your desktop, ~2 minutes
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1 # builds dist\gitwall-<version>.zip
+```
+
+CI runs the first four plus a dependency check. [TESTING.md](TESTING.md) lists the checks before a release.
+
+## Contributing
+
+Work on a branch, keep commits small, and open a pull request against `main`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. See also [PRIVACY.md](PRIVACY.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE)

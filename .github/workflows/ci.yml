@@ -46,7 +46,7 @@ jobs:
       - run: '"$RUNNER_TEMP/cargo-deny/bin/cargo-deny" --locked check'
 
   # The commit hook's checks of the files, for commits made without it: paths with a user name in
-  # them, email addresses, large files, and media outside wallpapers/.
+  # them, email addresses, large files, and media outside wallpapers/ and docs/screenshots/.
   privacy:
     runs-on: ubuntu-latest
     steps:
