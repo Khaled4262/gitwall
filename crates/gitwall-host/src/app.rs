@@ -540,7 +540,7 @@ impl App {
         };
         let apply_settings = format!(
             "addEventListener('load', () => {{ const p = {settings}; \
-             if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} }})"
+             if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} {level} }})"
         );
         let reach = reach(w);
         let view = self
@@ -996,12 +996,6 @@ impl App {
                 self.restart(&id);
             }
             "add" => return self.add_files(),
-            "addUrl" => {
-                if !library::add_url(&text("url")) {
-                    self.tell("gitwall adds only secure websites, whose address starts with https://.");
-                }
-                self.rescan();
-            }
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
             }
@@ -1329,16 +1323,16 @@ mod tests {
         let monitors = ["A", "B"];
         assign(&mut displays, monitors.into_iter(), "*", "koi", false);
         assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "koi"));
-        assign(&mut displays, monitors.into_iter(), "B", "tide", false);
-        assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "tide"));
+        assign(&mut displays, monitors.into_iter(), "B", "vinyl", false);
+        assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", "vinyl"));
         assign(&mut displays, monitors.into_iter(), "A", "koi", true);
         assert_eq!((displays["A"].as_str(), displays["B"].as_str()), ("koi", ""));
     }
 
     #[test]
     fn rotation_goes_round() {
-        let ids = ["koi-pond", "tide", "vinyl"];
-        assert_eq!(next_in(&ids, "koi-pond"), Some("tide"));
+        let ids = ["koi-pond", "machine", "vinyl"];
+        assert_eq!(next_in(&ids, "koi-pond"), Some("machine"));
         assert_eq!(next_in(&ids, "vinyl"), Some("koi-pond"));
         assert_eq!(next_in(&ids, "gone"), Some("koi-pond"));
         assert_eq!(next_in(&[], "koi-pond"), None);

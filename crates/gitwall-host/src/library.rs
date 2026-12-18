@@ -255,10 +255,6 @@ const BUNDLED: &[(&str, &[u8], bool)] = &[
     ("vinyl/LivelyInfo.json", include_bytes!("../../../wallpapers/vinyl/LivelyInfo.json"), true),
     ("vinyl/LivelyProperties.json", include_bytes!("../../../wallpapers/vinyl/LivelyProperties.json"), true),
     ("vinyl/preview.jpg", include_bytes!("../../../wallpapers/vinyl/preview.jpg"), true),
-    ("tide/shader.wgsl", include_bytes!("../../../wallpapers/tide/shader.wgsl"), true),
-    ("tide/LivelyInfo.json", include_bytes!("../../../wallpapers/tide/LivelyInfo.json"), true),
-    ("tide/LivelyProperties.json", include_bytes!("../../../wallpapers/tide/LivelyProperties.json"), true),
-    ("tide/preview.jpg", include_bytes!("../../../wallpapers/tide/preview.jpg"), true),
 ];
 
 /// The built-in wallpapers, by id.
@@ -280,7 +276,7 @@ pub fn shipped(id: &str) -> Option<String> {
 
 /// Built-in wallpapers that later versions left out. `install_bundled` removes their folders, but
 /// only while their `LivelyInfo.json` still says gitwall wrote them.
-const RETIRED: &[&str] = &["aurora", "fireflies", "spectrum"];
+const RETIRED: &[&str] = &["aurora", "fireflies", "spectrum", "tide"];
 
 pub fn install_bundled() {
     for name in RETIRED {
@@ -447,15 +443,6 @@ fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
     result
 }
 
-/// Save a website as a Windows `.url` shortcut in the library. `https://` is added when the address
-/// has no scheme. Returns false, saving nothing, for anything but an https address with a host.
-pub fn add_url(input: &str) -> bool {
-    let input = input.trim();
-    let url = if input.contains("://") { input.to_string() } else { format!("https://{input}") };
-    let Some(name) = https_link(&url).and_then(shortcut_name) else { return false };
-    fs::write(walls_dir().join(name), format!("[InternetShortcut]\r\nURL={url}\r\n")).is_ok()
-}
-
 /// `url` if it is an https address with a host (and maybe a port), without a user name, spaces or
 /// control characters. Anything else could reach the PC's own files or network shares, or hide
 /// where it really goes.
@@ -469,13 +456,6 @@ fn https_link(url: &str) -> Option<&str> {
     let named =
         host.split('.').all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'));
     (named && !url.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(url)
-}
-
-/// `example.com.url` for `https://example.com/page`, or None when there is no host.
-fn shortcut_name(url: &str) -> Option<String> {
-    let host = url.split("://").nth(1)?.split(['/', '?', '#']).next()?;
-    let safe: String = host.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
-    safe.chars().any(char::is_alphanumeric).then(|| format!("{safe}.url"))
 }
 
 #[cfg(test)]
@@ -663,14 +643,6 @@ mod tests {
             fs::write(dir.join("LivelyInfo.json"), format!(r#"{{"FileName": "{url}"}}"#)).unwrap();
             assert!(from_folder("wall", &dir).is_err(), "{url}");
         }
-    }
-
-    #[test]
-    fn websites_are_named_after_their_host() {
-        assert_eq!(shortcut_name("https://example.com/a?b").as_deref(), Some("example.com.url"));
-        assert_eq!(shortcut_name("http://localhost:8080").as_deref(), Some("localhost-8080.url"));
-        assert_eq!(shortcut_name("https://"), None);
-        assert_eq!(shortcut_name("https:///path"), None);
     }
 
     #[test]

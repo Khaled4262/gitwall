@@ -1,7 +1,0 @@
-{
-  "Title": "Tide",
-  "Desc": "Slow bands of colour that roll past and part around the mouse, drawn on the graphics card.",
-  "Author": "gitwall",
-  "License": "MIT",
-  "FileName": "shader.wgsl"
-}
