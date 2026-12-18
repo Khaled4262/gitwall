@@ -1,7 +1,7 @@
 #!/bin/sh
 # Stops a commit that would publish something private: a path with a user name in it, an email
 # address other than a no-reply or example one, a file over 5 MB, a picture, video or sound
-# outside the bundled wallpapers, a commit address other than a no-reply one, or a match for a
+# outside the bundled wallpapers and docs/screenshots, a commit address other than a no-reply one, or a match for a
 # pattern of your own. Turn it on once per clone:
 #   git config core.hooksPath scripts/hooks
 # Your own patterns, such as a client's name, go in .git/info/private-patterns, which git never
@@ -47,7 +47,7 @@ show 'Email addresses other than no-reply or example ones' "$(find_text "$email"
 if [ "$mode" != --message ]; then
     show 'Files over 5 MB' "$(git ls-files --format='%(objectname) %(path)' |
         git cat-file --batch-check='%(objectsize) %(rest)' | awk '$1 > 5242880 { sub(/^[0-9]+ /, ""); print }')"
-    show 'Pictures, videos or sounds outside wallpapers/' "$(git ls-files | grep -i -E "$media" | grep -v '^wallpapers/')"
+    show 'Pictures, videos or sounds outside wallpapers/ and docs/screenshots/' "$(git ls-files | grep -i -E "$media" | grep -v -E '^(wallpapers|docs/screenshots)/')"
 fi
 
 if [ -z "$mode" ] && { git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT; } |
