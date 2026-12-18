@@ -377,7 +377,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     Check 'quits cleanly' (Stop-Gitwall $app)
     Check 'removes its wallpaper windows' ([Win]::Hosts().Count -eq 0)
     $app = Start-Gitwall
-    $kept = Invoke-Page panel.html "[document.getElementById('clock').checked, document.querySelector('#fps .on').textContent].join()"
+    $kept = Invoke-Page panel.html "[document.getElementById('clock').checked, document.getElementById('fps').value].join()"
     Check 'keeps its settings and wallpaper after a restart' ($kept -eq 'true,60' -and (Invoke-Page example.com 'document.title'))
     if ($dumps) { Check 'deletes crash dumps when it starts' (-not (Test-Path $dumps[0].FullName)) }
 
