@@ -313,18 +313,16 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         New-Item $feeds -ItemType Directory | Out-Null
         Set-Content "$feeds\LivelyInfo.json" '{ "Title": "check feeds", "Arguments": "--system-information" }'
         Set-Content "$feeds\index.html" '<script>window.calls = 0; window.livelySystemInformation = () => window.calls++</script>'
-        $before = Test-Wallpaper 'check-feeds' check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))'
-        if ($null -eq $before) { $before = Invoke-Page check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))' }
-        $asked = [Win]::Dismiss()
-        Start-Sleep 1
+        # The question opens at once; answer it as soon as it shows, with Esc's answer.
+        [void](Invoke-Page panel.html "send({cmd: 'ready'}); send({cmd: 'set', display: '*', id: 'check-feeds'}); 1")
+        $asked = $false
+        foreach ($wait in 1..20) { if ([Win]::Dismiss()) { $asked = $true; break }; Start-Sleep -Milliseconds 500 }
+        Start-Sleep 3
+        $before = Invoke-Page check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))'
         [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-feeds', key: 'system', value: true}); 1")
         Start-Sleep 4
         $after = Invoke-Page check-feeds 'window.calls'
         Write-Host "      readings: $before before allowing, $after after; asked: $asked"
-        if (-not ($asked -and $before -eq 0 -and $after -gt 0)) {
-            Write-Host '      pages:' (@(Get-Pages '') | ForEach-Object { $_.url }) -Separator "`n        "
-            Write-Host '      log:'; Get-Content "$dir\gitwall-log.txt" -Tail 12 | ForEach-Object { Write-Host "        $_" }
-        }
         Check 'asks before an added wallpaper gets live data' ($asked -and $before -eq 0 -and $after -gt 0)
 
         # An added web wallpaper runs offline: it reaches neither the internet nor a server on
