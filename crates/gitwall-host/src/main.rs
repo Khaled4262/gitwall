@@ -60,6 +60,7 @@ fn main() {
     let _ = std::fs::remove_dir_all(&web_dir);
     for (file, text) in [
         ("panel/panel.html", include_str!("../web/panel.html")),
+        ("panel/panel.css", include_str!("../web/panel.css")),
         ("panel/panel.js", include_str!("../web/panel.js")),
         ("player/player.html", include_str!("../web/player.html")),
         ("player/player.css", include_str!("../web/player.css")),

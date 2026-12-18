@@ -839,7 +839,7 @@ impl App {
         let Some(builder) = self.builder(false) else { return };
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
         let view = builder
-            .with_background_color((22, 24, 29, 255))
+            .with_background_color((30, 31, 36, 255))
             .with_navigation_handler(|url| url == PANEL)
             // A file dropped on the panel is added to the library, instead of being opened in its place.
             .with_drag_drop_handler(move |e| {
