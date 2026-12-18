@@ -314,12 +314,13 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         Set-Content "$feeds\LivelyInfo.json" '{ "Title": "check feeds", "Arguments": "--system-information" }'
         Set-Content "$feeds\index.html" '<script>window.calls = 0; window.livelySystemInformation = () => window.calls++</script>'
         $before = Test-Wallpaper 'check-feeds' check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))'
+        if ($null -eq $before) { $before = Invoke-Page check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))' }
         $asked = [Win]::Dismiss()
         Start-Sleep 1
         [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-feeds', key: 'system', value: true}); 1")
         Start-Sleep 4
         $after = Invoke-Page check-feeds 'window.calls'
-        Write-Host "      readings: $before before allowing, $after after"
+        Write-Host "      readings: $before before allowing, $after after; asked: $asked"
         Check 'asks before an added wallpaper gets live data' ($asked -and $before -eq 0 -and $after -gt 0)
 
         # An added web wallpaper runs offline: it reaches neither the internet nor a server on
