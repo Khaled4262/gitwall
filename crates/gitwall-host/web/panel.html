@@ -17,8 +17,10 @@
 
 <h2>Screen</h2>
 <section class="panel">
-  <div class="row stack"><span>Frame rate</span><span class="seg" id="fps" role="group" aria-label="Frame rate"></span></div>
-  <label class="row"><span>Brightness</span><input type="range" id="brightness" min="0.1" max="1" step="0.05"></label>
+  <div class="row stack"><label for="fps">Frame rate <b id="fpsv"></b></label>
+    <div class="dial"><input type="range" id="fps" min="30" max="240" step="1"><div class="marks" id="marks" aria-hidden="true"></div></div></div>
+  <div class="row stack"><label for="brightness">Brightness <b id="brightnessv"></b></label>
+    <div class="dial"><input type="range" id="brightness" min="0.1" max="1" step="0.05"></div></div>
   <label class="row"><span>Desktop icons</span><input type="checkbox" class="sw opt" id="icons"></label>
   <label class="row"><span>Clock</span><input type="checkbox" class="sw opt" id="clock"></label>
   <label class="row"><span>Calendar</span><input type="checkbox" class="sw opt" id="calendar"></label>
@@ -31,12 +33,14 @@
 <details name="more"><summary>More</summary><section class="panel">
   <label class="row"><span>Pause behind full-screen apps</span><input type="checkbox" class="sw opt" id="pauseOnCover"></label>
   <label class="row"><span>Pause on battery</span><input type="checkbox" class="sw opt" id="pauseOnBattery"></label>
+  <div class="row stack"><span>Theme</span><span class="seg three" id="theme" role="group" aria-label="Theme"></span></div>
   <label class="row"><span>Start with Windows</span><input type="checkbox" class="sw opt" id="autostart"></label>
   <div class="row"><span>Shortcut on the desktop</span><button id="desktopShortcut">Add</button></div>
   <div class="row"><span>Remove gitwall from this PC</span><button id="remove" class="hold" aria-describedby="removeNote">Hold to remove</button></div>
   <p class="note" id="removeNote">gitwall quits, and its shortcuts, its start with Windows and its data in AppData go. The
     wallpapers you added and your settings stay in the gitwall folder: delete that folder to remove them too.</p>
 </section></details>
+<button id="quit" class="wide">Quit gitwall</button>
 </main>
 <script src="panel.js"></script>
 </body></html>

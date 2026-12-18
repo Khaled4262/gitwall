@@ -8,20 +8,32 @@ const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 const on = (el, type, f, o) => el.addEventListener(type, f, o);
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 // The live data a web wallpaper can ask for, by the names gitwall gives them.
+const MARKS = [30, 60, 120, 240], MAX_FPS = 240;
 const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: 'The song playing', audio: 'Sound levels'};
 
 for (const el of document.querySelectorAll('.opt')) on(el, 'change', () => send({cmd: 'opt', key: el.id, value: el.checked}));
 on($('paused'), 'click', () => send({cmd: 'opt', key: 'paused', value: !S.paused}));
-on($('brightness'), 'input', e => send({cmd: 'opt', key: 'brightness', value: +e.target.value}));
+on($('quit'), 'click', () => send({cmd: 'quit'}));
+on($('brightness'), 'input', e => { dial(e.target); send({cmd: 'opt', key: 'brightness', value: +e.target.value}); });
 on($('addUrl'), 'click', () => site($('site').hidden));
 on($('site'), 'submit', e => { e.preventDefault(); if ($('url').value.trim()) send({cmd: 'addUrl', url: $('url').value.trim()}); site(false); });
 on($('folder'), 'click', () => send({cmd: 'folder'}));
 on($('desktopShortcut'), 'click', e => { send({cmd: 'desktopShortcut'}); e.target.textContent = 'Added'; });
 hold($('remove'), () => send({cmd: 'remove'}));
-for (const key of ['fps', 'rotate']) {
-  on($(key), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'opt', key, value: +b.dataset.v}); });
+for (const key of ['rotate', 'theme']) {
+  on($(key), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'opt', key, value: b.dataset.v}); });
 }
-on($('displays'), 'click', e => { const b = e.target.closest('button'); if (b) { sel = b.dataset.name; render(S); } });
+// The frame-rate dial clings to its marks: 30, 60, 120 and Max (the right end).
+on($('fps'), 'input', e => {
+  const near = MARKS.find(m => Math.abs(m - e.target.value) <= 6);
+  if (near) e.target.value = near;
+  dial(e.target);
+});
+on($('fps'), 'change', e => send({cmd: 'opt', key: 'fps', value: +e.target.value === MAX_FPS ? 0 : +e.target.value}));
+on($('displays'), 'click', e => {
+  const b = e.target.closest('button');
+  if (b) { sel = b.dataset.name; send({cmd: 'show', display: sel, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0].id}); }
+});
 on($('grid'), 'click', e => {
   const card = e.target.closest('.card');
   if (card && card.dataset.i) send({cmd: 'set', display: sel, id: S.wallpapers[+card.dataset.i].id});
@@ -29,7 +41,7 @@ on($('grid'), 'click', e => {
 });
 on($('grants'), 'change', e => send({cmd: 'grant', id: side.w.id, key: e.target.dataset.grant, value: e.target.checked}));
 on($('side'), 'change', e => { if (e.target.dataset.n) prop(+e.target.dataset.n, e.target); });
-on($('side'), 'input', e => { const shown = $(e.target.id + '_v'); if (shown) shown.textContent = e.target.value; });
+on($('side'), 'input', e => { const out = $(e.target.id + '_v'); if (out) out.textContent = e.target.value; });
 on($('side'), 'click', e => {
   const b = e.target.closest('button');
   if (b && b.dataset.press) send({cmd: 'prop', id: side.w.id, key: side.keys[+b.dataset.press], value: true, once: true});
@@ -47,6 +59,53 @@ function site(show) {
   $('site').hidden = !show;
   $('addUrl').setAttribute('aria-expanded', show);
   if (show) { $('url').value = ''; $('url').focus(); } else $('addUrl').focus();
+}
+
+// Brightness and frame rate: the fill follows the dot, and a label says what it is set to.
+function dial(input) {
+  const {min, max, value} = input;
+  input.style.setProperty('--fill', (value - min) / (max - min) * 100 + '%');
+  if (input.id === 'fps') $('fpsv').textContent = +value === MAX_FPS ? 'Max' : value + ' fps';
+  else if (input.id === 'brightness') $('brightnessv').textContent = Math.round(value * 100) + '%';
+}
+
+// Marks under the frame-rate dial, each centred on where the dot sits at that rate.
+for (const m of MARKS) {
+  const mark = document.createElement('span'), at = (m - 30) / (MAX_FPS - 30);
+  mark.textContent = m === MAX_FPS ? 'Max' : m;
+  mark.style.left = at * 100 + '%';
+  mark.style.translate = -at * 100 + '% 0';
+  $('marks').append(mark);
+}
+
+// Switches can be dragged as well as clicked. The dot follows the pointer with resistance, slow at
+// either end and quick through the middle, and lands on the side it is nearer to when let go.
+{
+  let drag = null, caught = false;
+  const sw = e => e.target.closest && e.target.closest('.sw');
+  on(document, 'pointerdown', e => {
+    const el = sw(e);
+    if (el && !e.button) drag = {el, x: e.clientX, from: el.checked ? 1 : 0, at: null};
+  });
+  on(document, 'pointermove', e => {
+    if (!drag || (drag.at === null && Math.abs(e.clientX - drag.x) < 4)) return;
+    drag.at = Math.min(1, Math.max(0, drag.from + (e.clientX - drag.x) / 18));
+    drag.el.classList.add('drag');
+    drag.el.style.setProperty('--p', drag.at * drag.at * (3 - 2 * drag.at));
+  });
+  const end = e => {
+    if (!drag) return;
+    const {el, at} = drag;
+    drag = null;
+    el.classList.remove('drag');
+    el.style.removeProperty('--p');
+    if (at === null || e.type === 'pointercancel') return;
+    caught = true;
+    if (el.checked !== at > 0.5) { el.checked = at > 0.5; el.dispatchEvent(new Event('change', {bubbles: true})); }
+  };
+  on(document, 'pointerup', end); on(document, 'pointercancel', end);
+  // The click that ends a drag must not flip the switch again.
+  on(document, 'click', e => { if (caught && sw(e)) e.preventDefault(); caught = false; }, true);
 }
 
 // Runs `done` once the button is held for 0.8 s, by mouse, touch, Enter or Space.
@@ -80,34 +139,48 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
 // The page stretches a little past its top and bottom, and springs back.
 {
   let pull = 0, settle;
+  // Whether `el`, or what it sits in, can still scroll by `dy`.
+  const scrolls = (el, dy) => {
+    for (; el; el = el.parentElement) {
+      const room = el.scrollHeight - el.clientHeight;
+      if (room > 1 && (dy < 0 ? el.scrollTop > 0 : el.scrollTop < room - 1) && el !== document.body && el !== document.documentElement) return true;
+    }
+    const page = document.scrollingElement;
+    return dy < 0 ? page.scrollTop > 0 : page.scrollTop < page.scrollHeight - page.clientHeight - 1;
+  };
   on(window, 'wheel', e => {
-    const el = document.scrollingElement, max = el.scrollHeight - el.clientHeight;
-    const past = (e.deltaY < 0 && el.scrollTop <= 0) || (e.deltaY > 0 && el.scrollTop >= max - 1);
-    if (still.matches || !past || e.target.closest('#grid, input[type=range], select')) return;
-    pull = Math.max(-40, Math.min(40, pull - e.deltaY * 0.15 * (1 - Math.abs(pull) / 48)));
+    if (still.matches || scrolls(e.target, e.deltaY)) return;
+    pull = Math.max(-60, Math.min(60, pull - e.deltaY * 0.2 * (1 - Math.abs(pull) / 72)));
     $('page').classList.add('pull');
     $('page').style.translate = `0 ${pull}px`;
     clearTimeout(settle);
-    settle = setTimeout(() => { pull = 0; $('page').classList.remove('pull'); $('page').style.translate = ''; }, 120);
+    settle = setTimeout(() => { pull = 0; $('page').classList.remove('pull'); $('page').style.translate = ''; }, 140);
   }, {passive: true});
 }
 
 function render(state) {
   S = state;
-  if (sel !== '*' && !S.displays.some(d => d.name === sel)) sel = '*';
+  document.documentElement.dataset.theme = S.theme;
+  // The display the wallpaper is on: all, or the one that has it alone. Otherwise the last pick.
+  const lit = S.displays.filter(d => d.wallpaper);
+  if (lit.length === S.displays.length && new Set(lit.map(d => d.wallpaper)).size === 1) sel = '*';
+  else if (lit.length === 1) sel = lit[0].name;
+  else if (sel !== '*' && !S.displays.some(d => d.name === sel)) sel = '*';
   for (const k of ['pauseOnCover', 'pauseOnBattery', 'autostart', 'icons', 'clock', 'calendar', 'mouse']) $(k).checked = S[k];
   // One clear primary action: Resume, while paused.
   $('paused').textContent = S.paused ? 'Resume' : 'Pause';
   $('paused').classList.toggle('primary', S.paused);
   $('version').textContent = 'v' + S.version;
-  if (document.activeElement !== $('brightness')) $('brightness').value = S.brightness;
+  for (const [input, value] of [[$('brightness'), S.brightness], [$('fps'), S.fps || MAX_FPS]]) {
+    if (document.activeElement !== input) { input.value = value; dial(input); }
+  }
   const choices = (list, now) => list.map(([v, t]) => `<button aria-pressed="${now === v}" data-v="${v}">${t}</button>`).join('');
-  $('fps').innerHTML = choices([[30, '30'], [60, '60'], [120, '120'], [0, 'Max']], S.fps);
   $('rotate').innerHTML = choices([[0, 'Never'], [15, '15 min'], [60, 'Hourly'], [1440, 'Daily']], S.rotate);
+  $('theme').innerHTML = choices([['auto', 'Auto'], ['dark', 'Dark'], ['light', 'Light']], S.theme);
   const chips = S.displays.length > 1 ? [{name: '*', label: 'All displays'}, ...S.displays] : [];
   $('displays').innerHTML = chips.map(d =>
     `<button aria-pressed="${d.name === sel}" data-name="${esc(d.name)}">${esc(d.label)}</button>`).join('');
-  const cur = (S.displays.find(d => d.name === sel) || S.displays[0] || {}).wallpaper;
+  const cur = (S.displays.find(d => d.name === sel) || lit[0] || {}).wallpaper;
   $('grid').innerHTML = S.wallpapers.map((w, i) => `<button class="card" aria-pressed="${w.id === cur}" data-i="${i}">
       ${w.kind === 'video' && w.thumb ? `<video src="${esc(w.thumb)}#t=1" muted preload="metadata"></video>`
         : w.thumb ? `<img src="${esc(w.thumb)}" alt="" loading="lazy">` : `<span class="img">${esc(w.kind)}</span>`}
