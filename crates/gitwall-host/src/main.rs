@@ -62,6 +62,7 @@ fn main() {
         ("panel/panel.html", include_str!("../web/panel.html")),
         ("panel/panel.js", include_str!("../web/panel.js")),
         ("player/player.html", include_str!("../web/player.html")),
+        ("player/player.css", include_str!("../web/player.css")),
         ("player/player.js", include_str!("../web/player.js")),
     ] {
         let path = web_dir.join(file);
