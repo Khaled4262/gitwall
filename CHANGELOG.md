@@ -4,6 +4,22 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Quit gitwall** in the control panel, which also makes sure gitwall ends if a browser process won't stop.
+- A theme choice under **More > Theme**: Auto (follows Windows), Dark or Light. The panel's colors are three colors a theme: charcoal, violet and lime when dark, cloud white, magenta and pink when light.
+- The frame rate is a slider with marks at 30, 60, 120 and Max, and its dot clings to them. Brightness is a slider of the same kind.
+- Switches can be dragged as well as clicked, and settle with a small bounce. The panel's page stretches a little past its ends and springs back.
+
+### Changed
+
+- **Display 1**, **Display 2** and so on in the panel show the wallpaper on that display alone, and **All displays** shows it on all of them.
+- Inside the Machine shows a flagship build: a 24-core CPU, 192 GB of DDR5, a PCIe 5.0 SSD under a heatsink and a 32 GB graphics card.
+
+### Removed
+
+- The Aurora, Fireflies and Spectrum wallpapers. gitwall deletes their folders from `wallpapers/` at its next start, unless you changed them. Shaders and scenes still work: Tide is the built-in shader, and the cookbook has recipes.
+
 ## [0.1.0] - 2026-12-14
 
 The first release.

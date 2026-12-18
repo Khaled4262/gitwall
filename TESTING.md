@@ -25,11 +25,12 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] Run `gitwall.exe`. The panel opens, and Koi Pond plays behind the desktop icons.
 - [ ] The desktop icons stay visible and clickable on top of the wallpaper.
-- [ ] Tray icon > **Quit**. The normal Windows wallpaper comes back, with no frozen frame left.
+- [ ] Tray icon > **Quit**, and the panel's **Quit gitwall** button. The normal Windows wallpaper comes back, with no frozen frame left, and `gitwall.exe` is gone from Task Manager within 5 seconds.
 
 ## Displays
 
 - [ ] Pick a different wallpaper for **Display 2** only. Display 1 doesn't change.
+- [ ] Press **Display 2** in the panel. The wallpaper shows on Display 2 alone and Display 1 shows the normal Windows wallpaper. **All displays** brings it back on both.
 - [ ] Change the scale (Settings > Display > Scale) on one monitor. The wallpaper refits within a few seconds.
 - [ ] Unplug or disable a monitor, then bring it back. Each wallpaper returns to the right screen.
 - [ ] Restart Explorer from Task Manager. The wallpaper comes back within a few seconds.
@@ -54,6 +55,8 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 ## Panel
 
+- [ ] The frame-rate slider's dot clings to 30, 60, 120 and Max, and the readout above it follows. Switches can be dragged and tapped, and the page bounces at its top and bottom when scrolled past the end with the mouse wheel.
+- [ ] **More > Theme**: Dark, Light and Auto change the panel at once.
 - [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check the clock and calendar on Koi Pond, Tide and a picture: gitwall draws them itself over each kind.
 - [ ] **Change wallpaper** set to 15 min moves each display on to the next wallpaper after 15 minutes (websites are skipped), and the panel shows the new one.
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.

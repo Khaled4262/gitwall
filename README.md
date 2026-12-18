@@ -7,7 +7,7 @@ A small, free live wallpaper player for Windows 10 and 11. It plays shaders, ani
 Four wallpapers come built in:
 
 - **Koi Pond**: koi in clear blue water. They swim away from your mouse, and double-clicking a lily pad flips it over to show a quote or a fact.
-- **Inside the Machine**: a working motherboard that shows how busy your own PC is. The fans speed up and data races faster as your CPU, graphics card, memory and network work harder, and hovering over a part shows its name and live reading.
+- **Inside the Machine**: the motherboard of a flagship PC, alive, that shows how busy your own PC is. The fans speed up and data races faster as your CPU, graphics card, memory and network work harder, and hovering over a part shows its name and live reading.
 - **Vinyl**: a record player that spins while music plays in any app, such as Spotify, a browser or Media Player. The song's cover, title and artist are on the label.
 - **Tide**: slow layers of colour that roll past and part around your mouse.
 
@@ -20,7 +20,7 @@ Tide is a shader: gitwall draws shaders and scenes on the graphics card itself, 
 - Wallpapers run offline, and a wallpaper you add gets the internet or live data, such as the playing song, only once you allow it
 - Works with [Lively Wallpaper](https://github.com/rocksdanister/lively) `.zip` wallpapers, including their settings
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
-- Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction. It follows Windows' light or dark mode, works by keyboard, and stays still when Windows' animation effects are off
+- Control panel in the tray: frame rate and brightness on sliders, desktop icons on or off, clock, calendar, mouse interaction and a **Quit gitwall** button. It follows Windows' light or dark mode (or the one you pick under **More**), works by keyboard, and stays still when Windows' animation effects are off
 - Pauses behind full-screen or maximized apps, on battery, while the screen is locked and over Remote Desktop, and frees memory while paused
 - Reloads a web wallpaper by itself if its page crashes or stops responding, and leaves out a wallpaper that keeps crashing until you choose it again
 - Portable: settings are saved next to the exe, so you can copy the folder to another PC
@@ -33,7 +33,7 @@ Tide is a shader: gitwall draws shaders and scenes on the graphics card itself, 
 
 To check that a zip was built by gitwall's own release workflow from the released code, run `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall` with the [GitHub CLI](https://cli.github.com).
 
-Open gitwall from the Start menu, the desktop shortcut or the tray icon to get back to the panel. Choose a display at the top (if you have more than one), then click a wallpaper to switch to it. To add your own, drop the files on the panel or click **Add files**. Closing the panel leaves the wallpaper running. To stop gitwall, right-click the tray icon and choose **Quit**.
+Open gitwall from the Start menu, the desktop shortcut or the tray icon to get back to the panel. With more than one display, **All displays** shows the wallpaper on every one, and **Display 1**, **Display 2** and so on show it on that display alone and leave the others empty; clicking a wallpaper then changes the display chosen. To add your own, drop the files on the panel or click **Add files**. Closing the panel leaves the wallpaper running. To stop gitwall, press **Quit gitwall** at the bottom of the panel, or right-click the tray icon and choose **Quit**.
 
 To update, run the new `gitwall.exe`. It replaces the running copy by itself, or says so if that copy doesn't close.
 
