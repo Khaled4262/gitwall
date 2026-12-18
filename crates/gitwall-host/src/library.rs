@@ -1,5 +1,6 @@
 //! The wallpaper library: the `wallpapers` folder next to the exe.
-use serde::Serialize;
+use crate::consent;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -45,9 +46,19 @@ pub struct Wallpaper {
     pub feeds: Feeds,
 }
 
+impl Wallpaper {
+    /// The fingerprint of the wallpaper's files now (see `consent`), if it is a web page. It reads
+    /// every file, so it is taken only when needed.
+    pub fn fingerprint(&self) -> String {
+        if self.kind == Kind::Web { consent::fingerprint(&walls_dir().join(&self.id)) } else { String::new() }
+    }
+}
+
 /// Live data a wallpaper asks for with `Arguments` in `LivelyInfo.json`, as in Lively. A shader
 /// that calls `audio(...)` and a scene with a `music` layer get the audio levels without asking.
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
+/// Websites, videos and pictures get none.
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq)]
+#[serde(default)]
 pub struct Feeds {
     /// `--system-information`: CPU, GPU, memory and network use.
     pub system: bool,
@@ -59,6 +70,9 @@ pub struct Feeds {
 
 impl Feeds {
     fn new(arguments: &str, kind: Kind, file: &Path) -> Feeds {
+        if !matches!(kind, Kind::Web | Kind::Shader | Kind::Scene) {
+            return Feeds::default();
+        }
         let listens = || {
             let needs = match kind {
                 Kind::Shader => "audio(",
@@ -84,6 +98,33 @@ pub fn walls_dir() -> PathBuf {
     root().join("wallpapers")
 }
 
+/// A file in `dir` that names a wallpaper while it loads, so that one that crashed or hung gitwall
+/// as it loaded is known at the next start, rather than crashing it again.
+pub struct Loading(PathBuf);
+
+impl Loading {
+    pub fn new(dir: &Path, id: &str) -> Loading {
+        let path = dir.join(&consent::sha256(id.as_bytes())[..16]);
+        let _ = fs::create_dir_all(dir);
+        let _ = fs::write(&path, id);
+        Loading(path)
+    }
+
+    /// The wallpapers that were still loading when gitwall last stopped. Forgets them.
+    pub fn unfinished(dir: &Path) -> Vec<String> {
+        let files = fs::read_dir(dir).into_iter().flatten().flatten();
+        let ids = files.filter_map(|f| fs::read_to_string(f.path()).ok()).collect();
+        let _ = fs::remove_dir_all(dir);
+        ids
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 /// Percent-encode every byte of `text` except ASCII letters, digits and `keep`.
 fn escape(text: &str, keep: &[u8]) -> String {
     let mut s = String::new();
@@ -100,6 +141,25 @@ fn escape(text: &str, keep: &[u8]) -> String {
 /// `https://gw.example/...` URL for a path inside the wallpapers folder.
 fn local(rel: &str) -> String {
     format!("https://gw.example/{}", escape(&rel.replace('\\', "/"), b"/-_.~"))
+}
+
+/// The address of a page in the library, on its wallpaper's own host (see `site`).
+fn page(rel: &str) -> String {
+    let rel = rel.replace('\\', "/");
+    let (id, file) = rel.split_once('/').unwrap_or((&rel, &rel));
+    format!("https://{}/{}", site(id), escape(file, b"/-_.~"))
+}
+
+/// The host a web wallpaper is served from. Each has its own, so no page can reach another
+/// wallpaper's files, cache or storage. It starts with the wallpaper's name, for people reading
+/// addresses.
+pub fn site(id: &str) -> String {
+    let words: Vec<String> =
+        id.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_ascii_lowercase).collect();
+    let name = words.join("-");
+    let name = name.get(..40).unwrap_or(&name).trim_end_matches('-');
+    let hash = consent::sha256(id.as_bytes());
+    format!("{}-{}.example", if name.is_empty() { "w" } else { name }, hash.get(..16).unwrap_or_default())
 }
 
 /// `rel` inside `folder`, if it is a relative path of plain names: no drive, root, `..`, stream
@@ -136,7 +196,7 @@ fn kind_url(rel: &str) -> Result<Option<(Kind, String)>, String> {
     let player =
         |kind| Some((kind, format!("https://player.example/player.html?src={}", escape(&local(rel), b"-_.~"))));
     Ok(match ext(rel).as_str() {
-        "html" | "htm" => Some((Kind::Web, local(rel))),
+        "html" | "htm" => Some((Kind::Web, page(rel))),
         "wgsl" => Some((Kind::Shader, walls_dir().join(rel).to_string_lossy().into_owned())),
         "json" if rel.ends_with("/scene.json") => {
             Some((Kind::Scene, walls_dir().join(rel).to_string_lossy().into_owned()))
@@ -218,6 +278,15 @@ pub fn bundled() -> Vec<String> {
         BUNDLED.iter().filter_map(|(rel, ..)| Some(rel.split_once('/')?.0.to_string())).collect();
     ids.dedup();
     ids
+}
+
+/// The fingerprint of a built-in wallpaper's files as this version of gitwall writes them.
+pub fn shipped(id: &str) -> Option<String> {
+    let files: Vec<(String, &[u8])> = BUNDLED
+        .iter()
+        .filter_map(|(rel, bytes, _)| Some((rel.strip_prefix(id)?.strip_prefix('/')?.to_string(), *bytes)))
+        .collect();
+    (!files.is_empty()).then(|| consent::fingerprint_of(files))
 }
 
 pub fn install_bundled() {
@@ -304,28 +373,67 @@ pub fn scan() -> (Vec<Wallpaper>, Vec<(String, String)>) {
 /// Copy a picked file into the library; zips are unpacked into their own folder. Returns the id
 /// it gets there.
 pub fn import(src: &Path) -> std::io::Result<String> {
-    let dir = walls_dir();
-    let name = src.file_name().unwrap_or_default();
-    let id = if ext(&name.to_string_lossy()) == "zip" {
-        let id = src.file_stem().unwrap_or_default();
-        unpack(src, &dir.join(id))?;
-        id
+    let name = src.file_name().unwrap_or_default().to_string_lossy();
+    let zip = ext(&name) == "zip";
+    let id = if zip { src.file_stem().unwrap_or_default().to_string_lossy() } else { name.clone() };
+    // A built-in wallpaper comes allowed what it asks for, so nothing may take its place; `inside`
+    // refuses names Windows reads as another, such as `vinyl.`.
+    if bundled().iter().any(|b| id.eq_ignore_ascii_case(b)) {
+        return Err(std::io::Error::other("a built-in wallpaper has that name"));
+    }
+    let target = inside(&walls_dir(), &id).ok_or_else(|| std::io::Error::other("a wallpaper can't have that name"))?;
+    if zip {
+        unpack(src, &target)?;
     } else {
-        fs::copy(src, dir.join(name))?;
-        name
-    };
-    Ok(id.to_string_lossy().into_owned())
+        fs::copy(src, &target)?;
+    }
+    Ok(id.into_owned())
 }
 
 /// Unpack a zip into `target`, replacing an earlier copy. A zip that holds one top folder is
 /// unpacked from inside it.
+/// The most an added zip may unpack to, so that a crafted one can't fill the disk.
+const ZIP_BYTES: u64 = 2 << 30;
+const ZIP_FILES: usize = 10_000;
+/// How many times its size in the zip a file past 1 MB may grow when unpacked: real files stay well
+/// below, and a zip bomb far above.
+const ZIP_GROWTH: u64 = 100;
+
+/// Refuse a zip that would unpack to too much. Unpacking stops each file at the size the zip
+/// gives for it, so those sizes can be trusted.
+fn small_enough(archive: &mut zip::ZipArchive<fs::File>) -> std::io::Result<()> {
+    if archive.len() > ZIP_FILES {
+        return Err(std::io::Error::other(format!("it holds more than {ZIP_FILES} files")));
+    }
+    let mut total = 0u64;
+    for i in 0..archive.len() {
+        let file = archive.by_index_raw(i)?;
+        if file.size() > file.compressed_size().saturating_mul(ZIP_GROWTH).max(1 << 20) {
+            let why = format!(
+                "{} grows more than {ZIP_GROWTH} times when unpacked, as only a damaged or crafted zip does",
+                file.name()?
+            );
+            return Err(std::io::Error::other(why));
+        }
+        total = total.saturating_add(file.size());
+    }
+    if total > ZIP_BYTES {
+        return Err(std::io::Error::other(format!("it would unpack to more than {} GB", ZIP_BYTES >> 30)));
+    }
+    Ok(())
+}
+
 fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
     let mut temp = target.as_os_str().to_owned();
     temp.push(".unpacking");
     let temp = PathBuf::from(temp);
     let _ = fs::remove_dir_all(&temp);
     let result = (|| -> std::io::Result<()> {
-        zip::ZipArchive::new(fs::File::open(zip)?)?.extract(&temp)?;
+        let mut archive = zip::ZipArchive::new(fs::File::open(zip)?)?;
+        small_enough(&mut archive)?;
+        // A link could lead a wallpaper's host out of its folder, so links aren't unpacked.
+        let links = zip::read::SymlinkExtractAction::NoExtract;
+        archive.extract_with_options(&temp, zip::read::ExtractOptions::default().symlink_action(links))?;
         let items: Vec<_> = fs::read_dir(&temp)?.flatten().collect();
         let root = match items.as_slice() {
             [only] if only.path().is_dir() => only.path(),
@@ -386,6 +494,26 @@ mod tests {
     }
 
     #[test]
+    fn each_web_wallpaper_has_a_host_of_its_own() {
+        let pond = site("koi-pond");
+        assert!(pond.starts_with("koi-pond-") && pond.ends_with(".example"), "{pond}");
+        assert_eq!(site("koi-pond"), pond);
+        for other in ["Koi Pond", "koi_pond", "koi-pond2", "日本", "a.b"] {
+            let host = site(other);
+            assert_ne!(host, pond);
+            let label = host.strip_suffix(".example").unwrap();
+            assert!(
+                label.len() <= 63 && label.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            );
+            assert!(!label.starts_with('-'), "{host}");
+        }
+        assert_eq!(kind_url("koi-pond/index.html").unwrap().unwrap().1, format!("https://{pond}/index.html"));
+        let (_, url) = kind_url(r"my walls\sub dir\page.htm").unwrap().unwrap();
+        assert_eq!(url, format!("https://{}/sub%20dir/page.htm", site("my walls")));
+        assert_eq!(kind_url("page.html").unwrap().unwrap().1, format!("https://{}/page.html", site("page.html")));
+    }
+
+    #[test]
     fn files_map_to_the_right_kind() {
         assert!(kind("a/index.HTML") == Some(Kind::Web));
         assert!(kind("photo.jpeg") == Some(Kind::Picture));
@@ -441,6 +569,46 @@ mod tests {
         let (dir, zip) = zip_with("escape", &[("../escaped.txt", "x"), ("index.html", "a")]);
         assert!(unpack(&zip, &dir.join("wall")).is_err());
         assert!(!dir.join("escaped.txt").exists() && !dir.join("wall").exists());
+    }
+
+    #[test]
+    fn zips_unpack_to_no_more_than_a_wallpaper_needs() {
+        use std::io::Write;
+        fn write(path: PathBuf, fill: impl FnOnce(&mut zip::ZipWriter<fs::File>)) -> PathBuf {
+            let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+            fill(&mut zip);
+            zip.finish().unwrap();
+            path
+        }
+        let (dir, _) = zip_with("bomb", &[]);
+        let options = zip::write::SimpleFileOptions::default();
+        let bomb = write(dir.join("bomb.zip"), |z| {
+            z.start_file("zeros.bin", options).unwrap();
+            z.write_all(&vec![0; 4 << 20]).unwrap();
+        });
+        assert!(unpack(&bomb, &dir.join("bomb")).unwrap_err().to_string().contains("zeros.bin"));
+        let crowd = write(dir.join("crowd.zip"), |z| {
+            (0..=ZIP_FILES).for_each(|i| z.start_file(format!("{i}.txt"), options).unwrap())
+        });
+        assert!(unpack(&crowd, &dir.join("crowd")).unwrap_err().to_string().contains("files"));
+        let linked = write(dir.join("linked.zip"), |z| {
+            z.start_file("index.html", options).unwrap();
+            z.add_symlink("home", "C:\\Users", options).unwrap();
+        });
+        unpack(&linked, &dir.join("linked")).unwrap();
+        assert!(dir.join("linked/index.html").is_file() && fs::symlink_metadata(dir.join("linked/home")).is_err());
+        assert!(!dir.join("bomb").exists() && !dir.join("crowd").exists());
+    }
+
+    #[test]
+    fn wallpapers_that_never_finished_loading_are_known_once() {
+        let dir = std::env::temp_dir().join("gitwall-test-loading");
+        let _ = fs::remove_dir_all(&dir);
+        let crashed = Loading::new(&dir, "crashed");
+        drop(Loading::new(&dir, "loaded"));
+        std::mem::forget(crashed);
+        assert_eq!(Loading::unfinished(&dir), ["crashed"]);
+        assert!(Loading::unfinished(&dir).is_empty());
     }
 
     #[test]
@@ -571,6 +739,20 @@ mod tests {
         ] {
             fs::write(dir.join("LivelyInfo.json"), info).unwrap();
             assert!(from_folder("wall", &dir).is_err(), "{info}");
+        }
+    }
+
+    #[test]
+    fn websites_get_no_live_data() {
+        let asks = "--system-information --system-nowplaying --audio";
+        assert_eq!(Feeds::new(asks, Kind::Url, Path::new("")), Feeds::default());
+        assert_eq!(Feeds::new(asks, Kind::Web, Path::new("")), Feeds { system: true, music: true, audio: true });
+    }
+
+    #[test]
+    fn nothing_replaces_a_built_in_wallpaper() {
+        for name in ["Vinyl.zip", "vinyl..zip", "vinyl .zip", "CON.zip"] {
+            assert!(import(Path::new(name)).is_err(), "{name}");
         }
     }
 

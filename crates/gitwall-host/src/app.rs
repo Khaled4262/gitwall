@@ -1,15 +1,17 @@
 //! Application state: one wallpaper per monitor, the control panel and the settings that tie them together.
 use crate::clock::Cards;
 use crate::config::Config;
+use crate::consent::{self, Grant};
 use crate::desktop::{self, Desktop, Host, Monitor};
 use crate::feeds::{Feed, Wants};
 use crate::layer::CardLayer;
-use crate::library::{self, Feeds, Kind, Wallpaper};
+use crate::library::{self, Feeds, Kind, Loading, Wallpaper};
 use crate::native::{self, Native, Painting};
 use crate::picture::Picture;
 use crate::{calendar, input, system};
 use gitwall_render::Setting;
 use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -19,7 +21,10 @@ use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::IconExtWindows;
 use tao::window::{Icon, Window, WindowBuilder, WindowId};
 use tray_icon::menu::{CheckMenuItem, MenuId};
-use wry::{DragDropEvent, MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewExtWindows};
+use wry::{
+    DragDropEvent, MemoryUsageLevel, PermissionResponse, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+    WebViewExtWindows,
+};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a shader or scene stays hidden before it frees the graphics card's memory.
@@ -38,6 +43,12 @@ pub enum Event {
     ViewFailed(isize),
     /// Files dropped on the control panel.
     Dropped(Vec<PathBuf>),
+    /// The user's answer to whether a wallpaper may have the live data it asks for (see `App::ask`).
+    Decided {
+        id: String,
+        files: String,
+        allowed: Feeds,
+    },
 }
 
 pub type Target = EventLoopWindowTarget<Event>;
@@ -67,6 +78,58 @@ fn from_panel(uri: &str) -> bool {
     uri == PANEL
 }
 
+/// Browser flags for pages that may not use the internet: wry's own (no mini menu or SmartScreen,
+/// sound without a click), then every request goes to a proxy that isn't there, requests to this
+/// PC's own servers too.
+const OFFLINE: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required --proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>";
+
+/// The browser profile for pages that may not use the internet, in `folder`. WebRTC sends straight
+/// past the proxy, and WebView2 ignores the browser flag that would stop it, so the profile's own
+/// setting keeps WebRTC to the proxy.
+fn offline_profile(folder: PathBuf) -> WebContext {
+    let prefs = folder.join("EBWebView").join("Default");
+    let _ = std::fs::create_dir_all(&prefs);
+    let _ = std::fs::write(prefs.join("Preferences"), r#"{"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}"#);
+    WebContext::new(Some(folder))
+}
+
+/// A page that may not download files, use the camera, microphone, location or any other device,
+/// or fill in forms with what it saw before.
+fn guarded(ctx: &mut WebContext) -> WebViewBuilder<'_> {
+    WebViewBuilder::new_with_web_context(ctx)
+        .with_permission_handler(|_| PermissionResponse::Deny)
+        .with_download_started_handler(|_, _| false)
+        .with_general_autofill_enabled(false)
+}
+
+/// What `guarded` can't set before the page exists: links to other apps (`mailto:`, `ms-settings:`
+/// and the like) open nothing, and SmartScreen checks no address with Microsoft, as wry's browser
+/// flags also make sure.
+fn lock(view: &WebView) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows::core::Interface;
+    if let Ok(settings) = unsafe { view.webview().Settings() }.and_then(|s| s.cast::<ICoreWebView2Settings8>()) {
+        let _ = unsafe { settings.SetIsReputationCheckingRequired(false) };
+    }
+    let handler = webview2_com::LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
+        if let Some(args) = args {
+            unsafe { args.SetCancel(true)? };
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    if let Ok(view) = view.webview().cast::<ICoreWebView2_18>() {
+        let _ = unsafe { view.add_LaunchingExternalUriScheme(&handler, &mut token) };
+    }
+}
+
+/// Where a wallpaper's page may go: a website anywhere on https, any other page only around its own
+/// host.
+fn reach(w: &Wallpaper) -> String {
+    if w.kind == Kind::Url { "https://".into() } else { w.url.split_inclusive('/').take(3).collect() }
+}
+
 /// Tell the main loop when the page's renderer or browser process exits or stops responding.
 /// The graphics process is left out: the browser restarts it, and pages redraw.
 fn watch_failures(view: &WebView, host: isize, proxy: EventLoopProxy<Event>) {
@@ -93,6 +156,14 @@ fn watch_failures(view: &WebView, host: isize, proxy: EventLoopProxy<Event>) {
     }
 }
 
+/// Note that a page failed at `now`. True once that is the third time within a minute, when
+/// loading it again would only fail again.
+fn failing(crashes: &mut Vec<Instant>, now: Instant) -> bool {
+    crashes.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+    crashes.push(now);
+    crashes.len() >= 3
+}
+
 struct Screen {
     monitor: Monitor,
     // The page or the GPU drawing that shows the wallpaper. Declared before `host` so they are
@@ -111,8 +182,12 @@ struct Screen {
     asleep: bool,
     /// Live data the wallpaper wants.
     feeds: Feeds,
+    /// The fingerprint of a web page's files when it loaded (see `consent`).
+    files: String,
     /// Its page failed: it is loaded again at the next tick.
     failed: bool,
+    /// When its page last failed, to tell a page that keeps failing.
+    crashes: Vec<Instant>,
 }
 
 impl Screen {
@@ -133,10 +208,18 @@ pub struct App {
     lib: Vec<Wallpaper>,
     /// Wallpapers in the library that can't be shown, by id, with the reason.
     skipped: Vec<(String, String)>,
+    /// Wallpapers not shown until chosen again, as they crashed gitwall or kept crashing.
+    left_out: BTreeMap<String, &'static str>,
+    /// Where each wallpaper is noted while it loads (see `Loading`).
+    loading: PathBuf,
     desktop: Option<Desktop>,
     screens: Vec<Screen>,
     panel: Option<(Window, WebView)>,
+    /// The browser profile of pages that may use the internet: websites, and wallpapers allowed it.
     ctx: WebContext,
+    /// The browser profile of every other page, with the `OFFLINE` flags. A profile's browser
+    /// keeps the flags of the page that started it, so the two can't share one.
+    offline: WebContext,
     web_dir: PathBuf,
     proxy: EventLoopProxy<Event>,
     pause_item: CheckMenuItem,
@@ -152,11 +235,13 @@ pub struct App {
     never_pause: bool,
     /// When the wallpapers last changed by themselves (see `Config::rotate`).
     rotated: Instant,
+    /// Wallpapers whose question about live data is on screen, so each is asked once.
+    asking: HashSet<String>,
 }
 
 impl App {
     pub fn new(
-        cfg: Config,
+        mut cfg: Config,
         data_dir: &Path,
         web_dir: PathBuf,
         proxy: EventLoopProxy<Event>,
@@ -165,15 +250,24 @@ impl App {
     ) -> App {
         input::enable(cfg.mouse);
         let (lib, skipped) = library::scan();
+        if consent::approve_bundled(&mut cfg.grants, &lib, Wallpaper::fingerprint) {
+            cfg.save();
+        }
         let events = if cfg.calendar { calendar::events() } else { Vec::new() };
+        let loading = data_dir.join("loading");
+        let why = "gitwall stopped while loading it last time; choose it in the panel to try again";
+        let left_out = Loading::unfinished(&loading).into_iter().map(|id| (id, why)).collect();
         App {
             cfg,
             lib,
             skipped,
+            left_out,
+            loading,
             desktop: None,
             screens: Vec::new(),
             panel: None,
             ctx: WebContext::new(Some(data_dir.join("WebView2"))),
+            offline: offline_profile(data_dir.join("WebView2-offline")),
             web_dir,
             proxy,
             pause_item,
@@ -184,6 +278,7 @@ impl App {
             gpu: None,
             never_pause: false,
             rotated: Instant::now(),
+            asking: HashSet::new(),
         }
     }
 
@@ -239,7 +334,9 @@ impl App {
                 hidden_since: None,
                 asleep: false,
                 feeds: Feeds::default(),
+                files: String::new(),
                 failed: false,
+                crashes: Vec::new(),
             });
         }
         let problems = self.load_wallpapers();
@@ -270,6 +367,12 @@ impl App {
         for (id, why) in &self.skipped {
             log += &format!("\nproblem: {id} is left out: {why}");
         }
+        for (id, why) in &self.left_out {
+            log += &format!("\nproblem: {id} is left out: {why}");
+        }
+        if let Some(why) = &self.cfg.unreadable {
+            log += &format!("\nproblem: {why}");
+        }
         for p in problems {
             log += &format!("\nproblem: {p}");
         }
@@ -291,11 +394,18 @@ impl App {
             s.unload();
             s.host.clear();
             s.paused = false;
+            if s.wallpaper != want {
+                s.crashes.clear();
+            }
             s.wallpaper = want;
             s.feeds = Feeds::default();
-            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper).cloned() {
+            let shown = self.lib.iter().find(|w| w.id == s.wallpaper && !self.left_out.contains_key(&w.id));
+            if let Some(mut w) = shown.cloned() {
+                let loading = Loading::new(&self.loading, &w.id);
+                s.files = w.fingerprint();
+                w.feeds = self.permitted(&w, &s.files);
                 if matches!(w.kind, Kind::Shader | Kind::Scene) {
-                    match self.native_view(s, &w) {
+                    match self.native_view(s, &w, loading) {
                         Ok(n) => {
                             n.cards(self.cards(s));
                             s.native = Some(n);
@@ -312,7 +422,8 @@ impl App {
                         Err(e) => problems.push(format!("{}: {e}", w.title)),
                     }
                 } else {
-                    s.view = self.wallpaper_view(&s.host, &w);
+                    let online = consent::online(&w, self.cfg.grants.get(&w.id), &s.files);
+                    s.view = self.wallpaper_view(&s.host, &w, online);
                     let cards = self.cards(s);
                     // Made after the page's window, so it shows above it.
                     s.layer = s.view.as_ref().and_then(|_| CardLayer::new(s.host.0)).map(|mut l| {
@@ -334,7 +445,7 @@ impl App {
         problems
     }
 
-    fn native_view(&mut self, s: &Screen, w: &Wallpaper) -> Result<Native, String> {
+    fn native_view(&mut self, s: &Screen, w: &Wallpaper, loading: Loading) -> Result<Native, String> {
         let gpu = match &self.gpu {
             Some(g) => g.clone(),
             None => self.gpu.insert(gitwall_render::Gpu::new()?).clone(),
@@ -352,10 +463,16 @@ impl App {
             painting,
             native_options(&self.cfg, false),
             self.wants.clone(),
+            loading,
         )
     }
 
-    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper) -> Option<WebView> {
+    /// A guarded page in the profile for pages that may, or may not, use the internet.
+    fn builder(&mut self, online: bool) -> WebViewBuilder<'_> {
+        if online { guarded(&mut self.ctx) } else { guarded(&mut self.offline).with_additional_browser_args(OFFLINE) }
+    }
+
+    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Option<WebView> {
         let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &page_settings(&self.cfg).to_string());
         let settings = Value::Object(self.cfg.values(w));
         let track = if w.feeds.music {
@@ -367,27 +484,55 @@ impl App {
             "addEventListener('load', () => {{ const p = {settings}; \
              if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} }})"
         );
-        let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
+        let reach = reach(w);
+        let view = self
+            .builder(online)
             .with_initialization_script_for_main_only(overlay, true)
             .with_initialization_script_for_main_only(apply_settings, true)
             .with_autoplay(true)
             .with_background_color((0, 0, 0, 255))
+            .with_incognito(true)
+            .with_default_context_menus(false)
+            .with_navigation_handler(move |url| url.starts_with(&reach))
             .build(host)
             .ok()?;
-        if w.kind != library::Kind::Url {
-            map_hosts(
+        lock(&view);
+        match w.kind {
+            Kind::Web => map_hosts(&view, &[(&library::site(&w.id), &self.site_folder(w))]),
+            Kind::Video | Kind::Image => map_hosts(
                 &view,
                 &[("gw.example", &library::walls_dir()), ("player.example", &self.web_dir.join("player"))],
-            );
+            ),
+            _ => {}
         }
         watch_failures(&view, host.0.0 as isize, self.proxy.clone());
         let _ = view.load_url(&w.url);
         Some(view)
     }
 
+    /// The folder a web wallpaper's host serves: its own, or for a page that sits in the library on
+    /// its own, a copy of that page alone.
+    fn site_folder(&self, w: &Wallpaper) -> PathBuf {
+        let path = library::walls_dir().join(&w.id);
+        if path.is_dir() {
+            return path;
+        }
+        let folder = self.web_dir.join("pages").join(library::site(&w.id));
+        let _ = std::fs::create_dir_all(&folder);
+        let _ = std::fs::copy(&path, folder.join(&w.id));
+        folder
+    }
+
+    /// Send the mouse to the pages on show, websites aside: what a person does on their desktop is
+    /// none of a website's business.
     fn update_input_targets(&self) {
-        let targets: Vec<_> =
-            self.screens.iter().filter(|s| s.view.is_some() && !s.paused).map(|s| (s.monitor.rect, s.host.0)).collect();
+        let local = |s: &Screen| self.lib.iter().any(|w| w.id == s.wallpaper && w.kind != Kind::Url);
+        let targets: Vec<_> = self
+            .screens
+            .iter()
+            .filter(|s| s.view.is_some() && !s.paused && local(s))
+            .map(|s| (s.monitor.rect, s.host.0))
+            .collect();
         input::set_targets(&targets);
     }
 
@@ -523,14 +668,18 @@ impl App {
     /// Runs every 1.5 s: follows monitor changes, Explorer restarts and full-screen apps.
     pub fn tick(&mut self) {
         if self.screens.iter().any(|s| s.failed) {
+            let now = Instant::now();
             for s in self.screens.iter_mut().filter(|s| s.failed) {
                 s.failed = false;
                 s.unload();
+                if failing(&mut s.crashes, now) {
+                    s.crashes.clear();
+                    let why = "its page stopped working three times in a minute; choose it in the panel to try again";
+                    self.left_out.insert(s.wallpaper.clone(), why);
+                }
             }
             let problems = self.load_wallpapers();
-            if !problems.is_empty() {
-                self.write_log(&problems);
-            }
+            self.write_log(&problems);
         }
         for p in self.screens.iter_mut().filter_map(|s| s.picture.as_mut()) {
             p.tick();
@@ -630,7 +779,8 @@ impl App {
         }
         let Ok(window) = builder.build(target) else { return };
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
-        let view = WebViewBuilder::new_with_web_context(&mut self.ctx)
+        let view = self
+            .builder(false)
             .with_background_color((22, 24, 29, 255))
             .with_navigation_handler(|url| url == PANEL)
             // A file dropped on the panel is added to the library, instead of being opened in its place.
@@ -647,6 +797,7 @@ impl App {
             })
             .build(&window);
         if let Ok(view) = view {
+            lock(&view);
             map_hosts(&view, &[("app.example", &self.web_dir.join("panel")), ("gw.example", &library::walls_dir())]);
             let _ = view.load_url(PANEL);
             self.panel = Some((window, view));
@@ -679,8 +830,101 @@ impl App {
             "paused": c.paused, "pauseOnCover": c.pause_on_cover, "pauseOnBattery": c.pause_on_battery,
             "autostart": system::autostart(), "fps": c.fps, "brightness": c.brightness,
             "icons": c.icons, "clock": c.clock, "calendar": c.calendar, "mouse": c.mouse, "rotate": c.rotate,
+            "permissions": self.permissions(),
         });
         let _ = panel.evaluate_script(&format!("render({state})"));
+    }
+
+    /// For each web wallpaper on show, what it may ask for (the internet, and the live data it asks
+    /// for) and what it has.
+    fn permissions(&self) -> Map<String, Value> {
+        let mut shown = Map::new();
+        for s in &self.screens {
+            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper && w.kind == Kind::Web) {
+                let grant = self.cfg.grants.get(&w.id);
+                let (mut asks, mut has) = (json!(w.feeds), json!(consent::allowed(w, grant, &s.files)));
+                asks["internet"] = true.into();
+                has["internet"] = consent::online(w, grant, &s.files).into();
+                shown.insert(w.id.clone(), json!({ "asks": asks, "has": has }));
+            }
+        }
+        shown
+    }
+
+    /// The live data `w` may have, with `files` the fingerprint of its files now. A web page gets
+    /// none while the user hasn't decided for those files, and they are asked.
+    fn permitted(&mut self, w: &Wallpaper, files: &str) -> Feeds {
+        if consent::undecided(w, self.cfg.grants.get(&w.id), files) {
+            self.ask(w, files.to_string());
+        }
+        consent::allowed(w, self.cfg.grants.get(&w.id), files)
+    }
+
+    /// Ask whether `w` may have the live data it asks for, for the files it has now. The question
+    /// waits on a thread of its own, so the wallpapers play on; the answer comes as
+    /// `Event::Decided`.
+    fn ask(&mut self, w: &Wallpaper, files: String) {
+        if !self.asking.insert(w.id.clone()) {
+            return;
+        }
+        let text = format!(
+            "The wallpaper \"{}\" asks to see:\n\n{}\n\nAllow it? You can change this later under Wallpaper \
+             permissions in the gitwall panel.",
+            w.title,
+            consent::describe(w.feeds)
+        );
+        let (proxy, id, asks) = (self.proxy.clone(), w.id.clone(), w.feeds);
+        std::thread::spawn(move || {
+            let allow = "Allow".to_string();
+            let answer = rfd::MessageDialog::new()
+                .set_title("gitwall")
+                .set_description(text)
+                .set_buttons(rfd::MessageButtons::OkCancelCustom(allow.clone(), "Don't allow".into()))
+                .show();
+            let allowed = if answer == rfd::MessageDialogResult::Custom(allow) { asks } else { Feeds::default() };
+            let _ = proxy.send_event(Event::Decided { id, files, allowed });
+        });
+    }
+
+    /// Keep the user's answer to `ask`. A wallpaper waits for it without live data, so it starts
+    /// over only to get some.
+    pub fn decided(&mut self, id: String, files: String, allowed: Feeds) {
+        self.asking.remove(&id);
+        let internet = self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
+        self.cfg.grants.insert(id.clone(), Grant { files, allowed, internet });
+        self.cfg.save();
+        if allowed != Feeds::default() {
+            self.restart(&id);
+        }
+        self.push_state();
+    }
+
+    /// Turn the internet or one kind of live data on or off for a web wallpaper, from its switch in
+    /// the panel.
+    fn set_grant(&mut self, id: &str, key: &str, on: bool) {
+        self.rescan();
+        let Some(w) = self.lib.iter().find(|w| w.id == id && w.kind == Kind::Web) else { return };
+        let files = w.fingerprint();
+        let grant = self.cfg.grants.get(id);
+        let (mut allowed, mut internet) = (consent::allowed(w, grant, &files), consent::online(w, grant, &files));
+        match key {
+            "internet" => internet = on,
+            "system" => allowed.system = on,
+            "music" => allowed.music = on,
+            "audio" => allowed.audio = on,
+            _ => return,
+        }
+        self.cfg.grants.insert(id.to_string(), Grant { files, allowed, internet });
+        self.cfg.save();
+        self.restart(id);
+    }
+
+    /// Start `id` over where it shows, with its files and permissions as they are now.
+    fn restart(&mut self, id: &str) {
+        for s in self.screens.iter_mut().filter(|s| s.wallpaper == id) {
+            s.unload();
+        }
+        self.load_wallpapers();
     }
 
     /// Messages from the control panel.
@@ -695,10 +939,7 @@ impl App {
                 let id = text("id");
                 self.cfg.props.remove(&id);
                 self.cfg.save();
-                for s in self.screens.iter_mut().filter(|s| s.wallpaper == id) {
-                    s.unload();
-                }
-                self.load_wallpapers();
+                self.restart(&id);
             }
             "add" => return self.add_files(),
             "addUrl" => {
@@ -711,6 +952,7 @@ impl App {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
             }
             "opt" => self.set_option(&text("key"), &m["value"]),
+            "grant" => self.set_grant(&text("id"), &text("key"), m["value"].as_bool().unwrap_or(false)),
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
             }
@@ -720,6 +962,7 @@ impl App {
     }
 
     fn set_wallpaper(&mut self, display: &str, id: &str) {
+        self.left_out.remove(id);
         for s in &self.screens {
             if display == "*" || display == s.monitor.name {
                 self.cfg.displays.insert(s.monitor.name.clone(), id.to_string());
@@ -775,6 +1018,16 @@ impl App {
         self.rescan();
         for (id, why) in self.skipped.iter().filter(|(id, _)| added.contains(id)) {
             problems.push(format!("Couldn't add {id}: {why}"));
+        }
+        for id in &added {
+            if let Some(w) = self.lib.iter().find(|w| &w.id == id && consent::asks(w)).cloned() {
+                let files = w.fingerprint();
+                if consent::undecided(&w, self.cfg.grants.get(id), &files) {
+                    self.ask(&w, files);
+                }
+            }
+            // A wallpaper added again shows its new files.
+            self.restart(id);
         }
         if !problems.is_empty() {
             self.tell(&problems.join("\n\n"));
@@ -867,24 +1120,24 @@ fn shader_settings(cfg: &Config, w: &Wallpaper) -> Vec<(String, Setting)> {
         .collect()
 }
 
-/// The app's settings that a native wallpaper follows.
 /// The wallpaper after `current` in `ids`, going round; the first one if `current` isn't there.
 fn next_in<'a>(ids: &[&'a str], current: &str) -> Option<&'a str> {
     let at = ids.iter().position(|id| *id == current).map_or(0, |i| i + 1);
     ids.get(at % ids.len().max(1)).copied()
 }
 
+/// The app's settings that a native wallpaper follows.
 fn native_options(c: &Config, paused: bool) -> native::Options {
     native::Options { fps: c.fps, brightness: c.brightness as f32, mouse: c.mouse, paused }
 }
 
-/// Lively passes live data as JSON text: `value` as a JavaScript string literal.
 /// What a wallpaper page is told about gitwall's settings: the frame-rate cap and brightness. The
 /// clock and calendar are drawn over the page instead, so it learns nothing of the user's day.
 fn page_settings(cfg: &Config) -> Value {
     json!({ "fps": cfg.fps, "brightness": cfg.brightness })
 }
 
+/// Lively passes live data as JSON text: `value` as a JavaScript string literal.
 fn js_text(value: &impl std::fmt::Display) -> String {
     Value::String(value.to_string()).to_string()
 }
@@ -892,6 +1145,38 @@ fn js_text(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_that_keeps_failing_is_left_out() {
+        let (mut crashes, start) = (Vec::new(), Instant::now());
+        let at = |secs| start + Duration::from_secs(secs);
+        assert!(!failing(&mut crashes, at(0)));
+        assert!(!failing(&mut crashes, at(30)));
+        assert!(!failing(&mut crashes, at(61)), "the first failure is over a minute old");
+        assert!(failing(&mut crashes, at(80)));
+    }
+
+    #[test]
+    fn pages_stay_on_their_own_host() {
+        let page = |kind, url: &str| Wallpaper {
+            id: "pond".into(),
+            title: "Pond".into(),
+            kind,
+            url: url.into(),
+            thumb: None,
+            props: None,
+            feeds: Feeds::default(),
+        };
+        let pond = reach(&page(Kind::Web, "https://pond-0123.example/index.html"));
+        assert!("https://pond-0123.example/next.html".starts_with(&pond));
+        for away in ["https://pond-0123.example.evil.com/", "https://other.example/", "http://pond-0123.example/"] {
+            assert!(!away.starts_with(&pond), "{away}");
+        }
+        let video = reach(&page(Kind::Video, "https://player.example/player.html?src=x"));
+        assert_eq!(video, "https://player.example/");
+        let site = reach(&page(Kind::Url, "https://example.com/"));
+        assert!("https://news.example.org/".starts_with(&site) && !"http://example.com/".starts_with(&site));
+    }
 
     #[test]
     fn only_the_panel_page_gives_orders() {

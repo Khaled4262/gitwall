@@ -2,9 +2,10 @@
 # starts, fills every monitor, runs only once, keeps the panel on its own page, passes the mouse
 # on, pauses behind a maximized window, plays every kind of wallpaper (shaders and scenes too),
 # loads a crashed web wallpaper again, draws the calendar over a page without giving it the
-# events, feeds live system and music data, frees the graphics card while hidden, keeps its
-# settings and quits cleanly. While the screen is locked it checks that everything pauses instead
-# of what plays.
+# events, feeds live system and music data, but to an added wallpaper only once allowed, keeps an
+# added wallpaper offline until it may use the internet, frees the graphics card while hidden,
+# keeps its settings, leaves out a wallpaper it was still loading when it stopped, and quits
+# cleanly. While the screen is locked it checks that everything pauses instead of what plays.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
 #   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
@@ -35,6 +36,10 @@ public static class Win {
   public static bool HasPage(IntPtr host) { return Find(host, "Chrome_RenderWidgetHostHWND").Count > 0; }
   public static bool Showing(IntPtr host) { var v = Find(host, "WRY_WEBVIEW"); return v.Count > 0 && IsWindowVisible(v[0]); }
   public static bool CardsShowing() { foreach (var h in Hosts()) foreach (var c in Find(h, "gitwallCards")) if (IsWindowVisible(c)) return true; return false; }
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  // Closes gitwall's question with Esc's answer, Don't allow; false if none is open.
+  public static bool Dismiss() { var h = FindWindow("#32770", "gitwall"); return h != IntPtr.Zero && PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
   [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   // A fingerprint of what the wallpaper windows show now: the sum of a grid of their pixels.
   public static long Frame() {
@@ -56,9 +61,12 @@ function Check($name, $ok) {
     if ($ok) { Write-Host "PASS  $name" -ForegroundColor Green } else { Write-Host "FAIL  $name" -ForegroundColor Red; $script:failed++ }
 }
 
-# The pages whose address contains $page, from the WebView's debugging port.
+# The pages whose address contains $page, from the debugging ports of gitwall's two browsers: one
+# for pages that may use the internet, one for those that may not.
 function Get-Pages($page) {
-    (Invoke-RestMethod http://127.0.0.1:9229/json) | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" }
+    $ports = Get-Content "$env:LOCALAPPDATA\gitwall\WebView2*\EBWebView\DevToolsActivePort" -TotalCount 1 -ErrorAction SilentlyContinue
+    $targets = foreach ($port in $ports) { try { Invoke-RestMethod "http://127.0.0.1:$port/json" } catch {} }
+    $targets | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" }
 }
 
 # Runs JavaScript in the first page whose address contains $page and returns the result.
@@ -100,7 +108,8 @@ function Test-Wallpaper($id, $page, $js) {
 }
 
 function Start-Gitwall {
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9229'
+    # Each browser picks a free port and names it in its profile.
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=0'
     $process = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
     Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
     Start-Sleep 8
@@ -253,6 +262,49 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         Check 'shows the song Windows is playing on Vinyl' ((Invoke-Page vinyl 'window.heard === true') -eq $true)
         Stop-Process -Id $song.Id -ErrorAction SilentlyContinue
 
+        # An added wallpaper that asks for live data runs without it while gitwall asks, and gets
+        # it once its switch in the panel is on.
+        $feeds = "$dir\wallpapers\check-feeds"
+        New-Item $feeds -ItemType Directory | Out-Null
+        Set-Content "$feeds\LivelyInfo.json" '{ "Title": "check feeds", "Arguments": "--system-information" }'
+        Set-Content "$feeds\index.html" '<script>window.calls = 0; window.livelySystemInformation = () => window.calls++</script>'
+        $before = Test-Wallpaper 'check-feeds' check-feeds 'new Promise(r => setTimeout(() => r(window.calls), 3000))'
+        $asked = [Win]::Dismiss()
+        Start-Sleep 1
+        [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-feeds', key: 'system', value: true}); 1")
+        Start-Sleep 4
+        $after = Invoke-Page check-feeds 'window.calls'
+        Write-Host "      readings: $before before allowing, $after after"
+        Check 'asks before an added wallpaper gets live data' ($asked -and $before -eq 0 -and $after -gt 0)
+
+        # An added web wallpaper runs offline: it reaches neither the internet nor a server on
+        # this PC, and gets no WebRTC connection, until its switch for the internet is on.
+        $server = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+        $server.Start()
+        $local = "127.0.0.1:$($server.LocalEndpoint.Port)"
+        New-Item "$dir\wallpapers\check-net" -ItemType Directory | Out-Null
+        Set-Content "$dir\wallpapers\check-net\index.html" '<title>check net</title>'
+        $probe = "new Promise(done => {
+            fetch('http://$local/fetch', { mode: 'no-cors' }).catch(() => {});
+            new WebSocket('ws://$local/socket');
+            new Image().src = 'http://$local/image';
+            navigator.sendBeacon('http://$local/beacon', 'check');
+            const rtc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:$local' }] }); let candidates = 0;
+            rtc.onicecandidate = e => { if (e.candidate) candidates++ };
+            rtc.createDataChannel('check');
+            rtc.createOffer().then(o => rtc.setLocalDescription(o));
+            const internet = fetch('https://example.com/', { mode: 'no-cors', signal: AbortSignal.timeout(10000) }).then(() => true, () => false);
+            Promise.all([internet, new Promise(r => setTimeout(r, 4000))]).then(([online]) => done(online + ',' + candidates));
+        })"
+        $offline = (Test-Wallpaper 'check-net' check-net $probe) -split ','
+        $reached = $server.Pending()
+        [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-net', key: 'internet', value: true}); 1")
+        Start-Sleep 4
+        $online = (Invoke-Page check-net $probe) -split ','
+        $server.Stop()
+        Write-Host "      offline: internet $($offline[0]), WebRTC candidates $($offline[1]), reached this PC $reached; allowed: internet $($online[0]), WebRTC candidates $($online[1])"
+        Check 'keeps an added wallpaper offline until it may use the internet' ($offline[0] -eq 'false' -and $offline[1] -eq '0' -and -not $reached -and $online[0] -eq 'true')
+
         # Hidden for long, a shader gives back the graphics card's memory, and starts again once
         # it can be seen. The window covers the main display, so the shader goes there and the
         # other displays show a picture, which needs no graphics card.
@@ -284,6 +336,18 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     $app = Start-Gitwall
     $kept = Invoke-Page panel.html "[document.getElementById('clock').checked, document.querySelector('#fps .on').textContent].join()"
     Check 'keeps its settings and wallpaper after a restart' ($kept -eq 'true,60' -and (Invoke-Page example.com 'document.title'))
+
+    # A wallpaper gitwall was still loading when it stopped, as if it had crashed gitwall, is left
+    # out at the next start until it is chosen again.
+    [void](Test-Wallpaper 'koi-pond' panel.html '1')
+    [void](Stop-Gitwall $app)
+    New-Item "$env:LOCALAPPDATA\gitwall\loading" -ItemType Directory -Force | Out-Null
+    [IO.File]::WriteAllText("$env:LOCALAPPDATA\gitwall\loading\check", 'koi-pond')
+    $app = Start-Gitwall
+    $left = (Get-Content "$dir\gitwall-log.txt") -like 'problem: koi-pond is left out: gitwall stopped while loading it*'
+    $none = -not (Get-Pages koi-pond)
+    $again = (Test-Wallpaper 'koi-pond' koi-pond "document.querySelector('canvas').width") -gt 0
+    Check 'leaves out a wallpaper that stopped gitwall while loading, until chosen again' ($left -and $none -and $again)
 } finally {
     if (-not $app.HasExited) { [void](Stop-Gitwall $app) }
     if ($linkBackup) { [IO.File]::WriteAllBytes($link, $linkBackup) } else { Remove-Item $link -ErrorAction SilentlyContinue }

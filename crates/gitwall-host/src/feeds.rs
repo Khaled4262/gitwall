@@ -18,7 +18,7 @@ use windows::Media::Control::{
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW};
-use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
+use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_ROW2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Performance::*;
@@ -189,11 +189,15 @@ fn net_totals() -> (u64, u64, String) {
         if GetIfTable2(&mut table).is_err() {
             return (0, 0, card);
         }
-        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
-        // A physical card that is up; virtual adapters would count the same bytes twice.
-        for row in
-            rows.iter().filter(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 != 0 && r.OperStatus == IfOperStatusUp)
-        {
+        // `Table` declares one row and the rest follow it, so they are reached from a pointer to the
+        // table itself: one made from a reference to the declared row may reach that row only.
+        let first = (&raw const (*table).Table).cast::<MIB_IF_ROW2>();
+        for i in 0..(*table).NumEntries as usize {
+            let row = &*first.add(i);
+            // A physical card that is up; virtual adapters would count the same bytes twice.
+            if row.InterfaceAndOperStatusFlags._bitfield & 1 == 0 || row.OperStatus != IfOperStatusUp {
+                continue;
+            }
             down += row.InOctets;
             up += row.OutOctets;
             if row.InOctets >= busiest {

@@ -1,6 +1,6 @@
 # Testing
 
-`cargo test` checks the plain logic: wallpaper file types and addresses, file names that would leave a wallpaper's folder, importing zips, settings, mouse scaling, screen rectangles, live readings, scene files (layers, keyframes, parallax and particles), shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
+`cargo test` checks the plain logic: wallpaper file types and addresses, file names that would leave a wallpaper's folder, importing zips and the limits on what they unpack to, settings and keeping a broken settings file aside, mouse scaling, screen rectangles, live readings and the sound formats they read, scene files (layers, keyframes, parallax and particles, and that any numbers in them are safe), the size limit on a scene's pictures, leaving out wallpapers that crashed gitwall or keep crashing, not running beside a copy that won't quit, shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
 
 Before each release, quit gitwall and any other wallpaper app (such as Lively Wallpaper), minimize or restore any maximized windows (gitwall pauses the wallpaper behind them, which the checks would take for a fault), then run:
 
@@ -9,7 +9,7 @@ cargo build --release
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ```
 
-It runs the build from a fresh folder for about two minutes and checks that it starts, fills every monitor exactly, runs only once, keeps the panel on its own page, passes the mouse on, pauses behind a maximized window, plays a video, a picture, a web wallpaper, a shader, a scene and a website, loads a web wallpaper again after its page crashes, draws the calendar over it without the page seeing the events (from a test `calendar.json`), checks that a paused shader stops drawing, sends live system readings and the playing song to the wallpapers that ask for them (with a silent test song), frees the graphics card behind a maximized window and draws again after, keeps its settings after a restart and quits cleanly. The website check needs internet. Run it while signed in: with the screen locked or the screen saver on, gitwall pauses everything, so the script checks that instead and skips what plays. It puts the Start menu shortcut back as it was.
+It runs the build from a fresh folder for about two minutes and checks that it starts, fills every monitor exactly, runs only once, keeps the panel on its own page, passes the mouse on, pauses behind a maximized window, plays a video, a picture, a web wallpaper, a shader, a scene and a website, loads a web wallpaper again after its page crashes, draws the calendar over it without the page seeing the events (from a test `calendar.json`), checks that a paused shader stops drawing, sends live system readings and the playing song to the wallpapers that ask for them (with a silent test song) but to an added wallpaper only once allowed, keeps an added wallpaper offline (no internet, no server on the PC, no WebRTC) until its **The internet** switch is on, frees the graphics card behind a maximized window and draws again after, keeps its settings after a restart, leaves out a wallpaper it was still loading when it stopped until it is chosen again, and quits cleanly. The website check needs internet. Run it while signed in: with the screen locked or the screen saver on, gitwall pauses everything, so the script checks that instead and skips what plays. It puts the Start menu shortcut back as it was.
 
 Then measure the built-in wallpapers, on mains power and with nothing else busy:
 
@@ -57,6 +57,8 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 - [ ] **Change wallpaper** set to 15 min moves each display on to the next wallpaper after 15 minutes (websites are skipped), and the panel shows the new one.
 - [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
 - [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.
+- [ ] **Add files**: add a Lively `.zip` whose `LivelyInfo.json` has `"Arguments": "--system-information"`. gitwall asks whether it may see how busy the PC is, and after **Don't allow** its readings stay empty. Turn it on under **Wallpaper permissions** and they show. Edit a file in its folder and choose it again: gitwall asks again.
+- [ ] **Internet**: add a web wallpaper that loads something from the internet, such as a weather or news wallpaper. It shows nothing from the internet until you turn on **The internet** under **Wallpaper permissions**, and after you edit one of its files the switch is off again.
 - [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
 - [ ] Drag a picture from File Explorer onto the panel. It shows in the list. A `.txt` file dropped the same way gets a message instead.
 - [ ] **+ Website**: the address box opens and adds the site to the list. An `http://` address gets a message instead.

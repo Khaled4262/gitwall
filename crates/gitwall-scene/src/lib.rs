@@ -7,6 +7,8 @@
 //! which the app scales to cover each monitor. Angles are degrees, clockwise.
 mod json;
 
+pub use json::PARTICLES;
+
 use json::{Blend, EmitterDef, LayerDef, MusicDef, SceneDef};
 use std::f32::consts::TAU;
 
@@ -116,7 +118,8 @@ struct Particle {
 impl Scene {
     /// Read `scene.json`. A mistake comes back as a message saying where it is.
     pub fn from_json(text: &str) -> Result<Scene, String> {
-        let def: SceneDef = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let mut def: SceneDef = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        def.clamp();
         let mut images: Vec<Image> = Vec::new();
         let mut index = |image: Image| match images.iter().position(|i| *i == image) {
             Some(i) => i,
@@ -152,8 +155,10 @@ impl Scene {
             time: 0.0,
             look: [0.0; 2],
         };
-        // Start with the particles already spread out, as if the scene had been running.
+        // Start with the particles already spread out, as if the scene had been running, for at
+        // most half a minute so that long-lived particles don't keep it from starting.
         let warm = scene.layers.iter().filter_map(|l| l.def.emitter.as_ref()).map(|e| e.life[1]).fold(0.0, f32::max);
+        let warm = warm.min(30.0);
         for _ in 0..(warm * 10.0) as u32 {
             scene.particles(0.1, None, &[]);
         }
@@ -253,12 +258,12 @@ impl Scene {
             layer.particles.retain(|p| p.age < p.life);
             let music = layer.def.music.as_ref();
             layer.due += (e.rate + music.map_or(0.0, |m| m.rate) * loudness(music, audio)) * dt;
-            while layer.due >= 1.0 {
-                layer.due -= 1.0;
-                if layer.particles.len() < e.max {
-                    let p = spawn(e, &mut layer.rng);
-                    layer.particles.push(p);
-                }
+            // Particles past `max` are let go rather than owed, however fast the emitter.
+            let born = (layer.due as usize).min(e.max.saturating_sub(layer.particles.len()));
+            layer.due = layer.due.fract();
+            for _ in 0..born {
+                let p = spawn(e, &mut layer.rng);
+                layer.particles.push(p);
             }
         }
     }
@@ -285,7 +290,7 @@ fn spawn(e: &EmitterDef, rng: &mut u32) -> Particle {
 fn loudness(music: Option<&MusicDef>, audio: &[f32]) -> f32 {
     let Some(m) = music else { return 0.0 };
     let (from, to) = (m.bands[0].min(m.bands[1]), m.bands[0].max(m.bands[1]));
-    audio.iter().skip(from).take(to + 1 - from).fold(0.0f32, |a, &l| a.max(l)).clamp(0.0, 1.0)
+    audio.iter().take(to.saturating_add(1)).skip(from).fold(0.0f32, |a, &l| a.max(l)).clamp(0.0, 1.0)
 }
 
 /// 0 to 1, from a small fast generator, so a scene plays the same way every time.
@@ -400,6 +405,32 @@ mod tests {
         };
         let (with, without) = (near(Some([500.0, 250.0])), near(None));
         assert!(with < without / 2, "{with} near the mouse, {without} without it");
+    }
+
+    #[test]
+    fn any_numbers_are_safe() {
+        let wild = r#"{ "size": [0, 1e39], "layers": [
+            { "image": "glow", "x": 1e39, "y": -1e39, "width": 1e39, "spin": 1e39, "opacity": 1e39,
+              "animate": { "x": [[0, 1e39], [1e39, -1e39]] },
+              "music": { "bands": [18446744073709551615, 5], "scale": 1e39, "opacity": 1e39 } },
+            { "emitter": { "image": "glow", "rate": 1e39, "max": 18446744073709551615, "life": [1e39, 1e39],
+              "area": [0, 0, 1e39, 1e39], "size": [1e39, 1e39], "speed": [1e39, 1e39], "gravity": [1e39, 1e39],
+              "spin": [1e39, 1e39], "pulse": [1e39, 1e39], "wander": 1e39, "avoid": 1e39 },
+              "music": { "bands": [0, 18446744073709551615], "rate": 1e39 } },
+            { "emitter": { "image": "circle", "rate": 1e39, "max": 18446744073709551615, "life": [1, 1],
+              "area": [0, 0, 1, 1], "size": [1, 1] } } ] }"#;
+        let started = std::time::Instant::now();
+        let mut scene = Scene::from_json(wild).unwrap();
+        assert!(scene.size.iter().all(|v| (1.0..=16384.0).contains(v)));
+        for _ in 0..20 {
+            let quads = scene.step(0.1, Some([1e30, -1e30]), &[1.0; 128]);
+            assert!(quads.len() <= PARTICLES + 1);
+            let numbers = |q: &Quad| {
+                [q.center, q.size].into_iter().flatten().chain(q.color).chain([q.rotation]).collect::<Vec<_>>()
+            };
+            assert!(quads.iter().flat_map(numbers).all(f32::is_finite));
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
     }
 
     #[test]

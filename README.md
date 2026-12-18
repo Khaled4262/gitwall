@@ -20,11 +20,12 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 
 - Plays WGSL shaders, scenes, HTML wallpapers, videos (`.mp4`, `.webm`), pictures (`.jpg`, `.png`, `.gif`, `.webp`) and websites
 - Music-reactive wallpapers: gitwall hears what your PC plays (it never uses the microphone)
+- Wallpapers run offline, and a wallpaper you add gets the internet or live data, such as the playing song, only once you allow it
 - Works with [Lively Wallpaper](https://github.com/rocksdanister/lively) `.zip` wallpapers, including their settings
 - A different wallpaper on each monitor, or a new one every 15 minutes, hour or day
 - Control panel in the tray: frame rate, brightness, desktop icons on or off, clock, calendar, and mouse interaction
 - Pauses behind full-screen or maximized apps, on battery, while the screen is locked and over Remote Desktop, and frees memory while paused
-- Reloads a web wallpaper by itself if its page crashes or stops responding
+- Reloads a web wallpaper by itself if its page crashes or stops responding, and leaves out a wallpaper that keeps crashing until you choose it again
 - Portable: settings are saved next to the exe, so you can copy the folder to another PC
 
 ## Install
@@ -35,9 +36,9 @@ Aurora, Tide and Spectrum are shaders and Fireflies is a scene: gitwall draws th
 
 Open gitwall from the Start menu, the desktop shortcut or the tray icon to get back to the panel. Choose a display at the top (if you have more than one), then click a wallpaper to switch to it. To add your own, drop the files on the panel or click **Add files**. Closing the panel leaves the wallpaper running. To stop gitwall, right-click the tray icon and choose **Quit**.
 
-To update, run the new `gitwall.exe`. It replaces the running copy by itself.
+To update, run the new `gitwall.exe`. It replaces the running copy by itself, or says so if that copy doesn't close.
 
-If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It lists each monitor and where gitwall placed its window.
+If a wallpaper doesn't fill a screen, attach `gitwall-log.txt` from the gitwall folder to an [issue](https://github.com/Khaled4262/gitwall/issues). It lists each monitor and where gitwall placed its window, and any wallpaper it left out and why: one that crashed or froze gitwall while loading isn't loaded at the next start, and one whose page stopped working three times in a minute isn't loaded again, until you choose it in the panel. If `gitwall-settings.json` can't be read, gitwall starts with its default settings and keeps the old file as `gitwall-settings.json.bad`.
 
 gitwall needs the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 already include.
 
@@ -86,7 +87,7 @@ sudo apt install mingw-w64 zip
 ./scripts/package.sh
 ```
 
-Both scripts build `dist/gitwall-<version>.zip` with `gitwall.exe`, an empty `calendar.json` and a short `README.txt`. The Linux build also needs `WebView2Loader.dll` next to the exe, so it adds that too. The version comes from `Cargo.toml`, and the scripts keep local folder paths out of the exe, so publish releases built with them.
+Both scripts build `dist/gitwall-<version>.zip` with `gitwall.exe`, an empty `calendar.json` and a short `README.txt`. The Linux build also needs `WebView2Loader.dll` next to the exe, so it adds that too, and it lacks the Windows build's hardening: the C runtime built in, Control Flow Guard, shadow stacks, and DLLs from System32 only, which `package.ps1` checks the exe for. The version comes from `Cargo.toml`, and the scripts keep local folder paths out of the exe, so publish releases built with them, preferably with `package.ps1`, as the release job does.
 
 ### Layout
 

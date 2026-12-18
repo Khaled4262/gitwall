@@ -6,6 +6,7 @@ mod bench;
 mod calendar;
 mod clock;
 mod config;
+mod consent;
 mod desktop;
 mod feeds;
 mod input;
@@ -27,10 +28,13 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEv
 const TICK: Duration = Duration::from_millis(1500);
 
 fn main() {
-    if !system::claim_single_instance() {
-        return;
-    }
-    if let Some(problem) = system::missing_requirement() {
+    system::load_dlls_from_windows_only();
+    let problem = match system::claim_single_instance() {
+        Ok(true) => system::missing_requirement(),
+        Ok(false) => return,
+        Err(why) => Some(why.into()),
+    };
+    if let Some(problem) = problem {
         rfd::MessageDialog::new()
             .set_title("gitwall")
             .set_description(problem)
@@ -43,13 +47,14 @@ fn main() {
         args.iter().position(|a| a == bench::FLAG).map(|i| args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(30));
     let background = bench_secs.is_some() || args.iter().any(|a| a == system::BACKGROUND_FLAG);
 
-    // Our own pages and the WebView2 profile live in %LOCALAPPDATA%\gitwall. The profile is
+    // Our own pages and the WebView2 profiles live in %LOCALAPPDATA%\gitwall. The profiles are
     // cleared on start so an updated wallpaper is never served from an old cache. The panel and
     // the media player each get a folder, as each is served on its own host.
     let data_dir =
         std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("gitwall");
     let web_dir = data_dir.join("web");
     let _ = std::fs::remove_dir_all(data_dir.join("WebView2"));
+    let _ = std::fs::remove_dir_all(data_dir.join("WebView2-offline"));
     let _ = std::fs::remove_dir_all(&web_dir);
     for (file, text) in [
         ("panel/panel.html", include_str!("../web/panel.html")),
@@ -132,6 +137,7 @@ fn main() {
             TaoEvent::UserEvent(Event::Feed(feed)) => app.handle_feed(feed),
             TaoEvent::UserEvent(Event::ViewFailed(host)) => app.view_failed(host),
             TaoEvent::UserEvent(Event::Dropped(files)) => app.import(&files),
+            TaoEvent::UserEvent(Event::Decided { id, files, allowed }) => app.decided(id, files, allowed),
             TaoEvent::UserEvent(Event::TrayClick) => app.open_panel(target, true),
             TaoEvent::UserEvent(Event::Signal(Signal::Open)) => app.open_panel(target, false),
             TaoEvent::UserEvent(Event::Signal(Signal::Quit)) => {

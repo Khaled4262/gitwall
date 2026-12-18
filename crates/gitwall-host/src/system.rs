@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Shell::*;
@@ -23,10 +24,17 @@ pub enum Signal {
 const OPEN_EVENT: windows::core::PCWSTR = w!("gitwall-open");
 const QUIT_EVENT: windows::core::PCWSTR = w!("gitwall-quit");
 
+/// From now on, look for a DLL loaded by name in System32 only. Windows would look in the exe's own
+/// folder first, often Downloads, where a file of the same name would run inside gitwall. The DLLs
+/// the exe imports are kept to System32 by its `/DEPENDENTLOADFLAG` (see `build.rs`).
+pub fn load_dlls_from_windows_only() {
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 /// Makes sure only one gitwall runs. Returns false if this copy should exit because the same
 /// version is already running (it has been asked to show its panel instead). If another version
-/// is running, it is asked to quit and this copy waits to take over.
-pub fn claim_single_instance() -> bool {
+/// is running, it is asked to quit and this copy waits to take over, or says why it can't.
+pub fn claim_single_instance() -> Result<bool, &'static str> {
     unsafe {
         let open = CreateEventW(None, false, false, OPEN_EVENT).unwrap_or_default();
         let quit = CreateEventW(None, true, false, QUIT_EVENT).unwrap_or_default();
@@ -35,15 +43,28 @@ pub fn claim_single_instance() -> bool {
         let _ = CreateMutexW(None, false, &version);
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let _ = SetEvent(open);
-            return false;
+            return Ok(false);
         }
         let running = CreateMutexW(None, false, w!("gitwall-running")).unwrap_or_default();
         if GetLastError() == ERROR_ALREADY_EXISTS {
             let _ = SetEvent(quit);
         }
-        WaitForSingleObject(running, 10_000); // until the old copy has exited
+        if take_over(running, quit, 10_000) {
+            Ok(true)
+        } else {
+            Err("Another copy of gitwall is running and didn't close. Quit it from its tray icon, or end it in Task \
+                 Manager, then start gitwall again.")
+        }
+    }
+}
+
+/// Wait up to `ms` milliseconds for the copy that holds `running` to exit, after `quit` asked it
+/// to. The mutex is ours once it does, even though it exits without letting go.
+fn take_over(running: HANDLE, quit: HANDLE, ms: u32) -> bool {
+    unsafe {
+        let taken = matches!(WaitForSingleObject(running, ms), WAIT_OBJECT_0 | WAIT_ABANDONED);
         let _ = ResetEvent(quit);
-        true
+        taken
     }
 }
 
@@ -170,4 +191,28 @@ pub fn away() -> bool {
 pub fn on_battery() -> bool {
     let mut status = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut status).is_ok() && status.ACLineStatus == 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_that_does_not_quit_is_not_joined_by_a_second() {
+        let (running, quit) = unsafe {
+            (
+                CreateMutexW(None, false, None).unwrap().0 as isize,
+                CreateEventW(None, true, true, None).unwrap().0 as isize,
+            )
+        };
+        let handle = |h: isize| HANDLE(h as *mut _);
+        let take_over_elsewhere = || std::thread::spawn(move || take_over(handle(running), handle(quit), 50)).join();
+        let hold = || std::thread::spawn(move || unsafe { WaitForSingleObject(handle(running), 0) }).join();
+        // The thread that holds it ends without letting go, as a copy that exits does.
+        assert_eq!(hold().unwrap(), WAIT_OBJECT_0);
+        assert!(take_over_elsewhere().unwrap(), "a copy that exited leaves its place");
+        unsafe { WaitForSingleObject(handle(running), 0) };
+        assert!(!take_over_elsewhere().unwrap(), "a copy that is still running keeps its place");
+        assert_eq!(unsafe { WaitForSingleObject(handle(quit), 0) }, WAIT_TIMEOUT, "and isn't asked to quit again");
+    }
 }

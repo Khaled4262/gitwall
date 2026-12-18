@@ -1,0 +1,276 @@
+//! What a web wallpaper may know about the PC, and whether it may use the internet. It asks for
+//! live data in `LivelyInfo.json`, as in Lively (see `library::Feeds`), and gets it only once the
+//! user allows it for the files it has then; the internet is the user's to turn on. A change to any
+//! of its files takes both back, and the user is asked about live data again. The built-in
+//! wallpapers come allowed what they ask for.
+use crate::library::{self, Feeds, Kind, Wallpaper};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use windows::Win32::Security::Cryptography::*;
+
+/// The user's decision for a web wallpaper.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Grant {
+    /// The wallpaper's files when the user decided (see [`fingerprint`]).
+    pub files: String,
+    pub allowed: Feeds,
+    pub internet: bool,
+}
+
+/// Whether `w` is a web page that asks for live data, which the user decides on.
+pub fn asks(w: &Wallpaper) -> bool {
+    w.kind == Kind::Web && w.feeds != Feeds::default()
+}
+
+/// Whether to ask the user about `w`: it asks for live data and they haven't decided for `files`,
+/// the fingerprint of its files now.
+pub fn undecided(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
+    asks(w) && grant.is_none_or(|g| g.files != files)
+}
+
+/// The live data `w` gets of what it asks for. Shaders and scenes are drawn by gitwall, so the
+/// sound levels they get never leave it; a web page gets what the user allowed for `files`.
+pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
+    match (w.kind, grant) {
+        (Kind::Shader | Kind::Scene, _) => w.feeds,
+        (Kind::Web, Some(g)) if g.files == files => Feeds {
+            system: w.feeds.system && g.allowed.system,
+            music: w.feeds.music && g.allowed.music,
+            audio: w.feeds.audio && g.allowed.audio,
+        },
+        _ => Feeds::default(),
+    }
+}
+
+/// Whether `w` may use the internet: a website may, a web page once the user allowed it for
+/// `files`, and nothing else needs to.
+pub fn online(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
+    match w.kind {
+        Kind::Url => true,
+        Kind::Web => grant.is_some_and(|g| g.files == files && g.internet),
+        _ => false,
+    }
+}
+
+/// Allow the built-in wallpapers what they ask for, while `files` finds their files to be the ones
+/// this version of gitwall wrote. A choice the user made stays across versions. Returns whether to
+/// save.
+pub fn approve_bundled(
+    grants: &mut HashMap<String, Grant>,
+    lib: &[Wallpaper],
+    files: impl Fn(&Wallpaper) -> String,
+) -> bool {
+    let mut changed = false;
+    let as_shipped = lib.iter().filter(|w| asks(w)).filter_map(|w| {
+        let shipped = library::shipped(&w.id)?;
+        (files(w) == shipped).then_some((w, shipped))
+    });
+    for (w, shipped) in as_shipped {
+        let grant = grants.entry(w.id.clone()).or_insert_with(|| Grant { allowed: w.feeds, ..Grant::default() });
+        changed |= grant.files != shipped;
+        grant.files = shipped;
+    }
+    changed
+}
+
+/// The live data in plain words, one line each.
+pub fn describe(f: Feeds) -> String {
+    let lines = [
+        (f.system, "• how busy the PC is: its processor, graphics card, memory and network, and their names"),
+        (f.music, "• the song playing in any app: its title, artist and cover"),
+        (f.audio, "• the sound the PC plays, as volume levels"),
+    ];
+    lines.iter().filter(|(asked, _)| *asked).map(|(_, line)| *line).collect::<Vec<_>>().join("\n")
+}
+
+/// SHA-256 of a wallpaper's files, in hex: a single file, or every file in a folder with its
+/// name. Empty if Windows can't hash.
+pub fn fingerprint(path: &Path) -> String {
+    let mut files = Vec::new();
+    list(path, "", &mut files);
+    files.sort();
+    let open = |(name, path): (String, PathBuf)| {
+        let file = File::open(path).ok()?;
+        Some((name, file.metadata().ok()?.len(), file))
+    };
+    digest(files.into_iter().filter_map(open))
+}
+
+/// The [`fingerprint`] of a folder holding these files.
+pub fn fingerprint_of(mut files: Vec<(String, &[u8])>) -> String {
+    files.sort();
+    digest(files.into_iter().map(|(name, bytes)| (name, bytes.len() as u64, bytes)))
+}
+
+/// SHA-256 of `data`, in hex. Empty if Windows can't hash.
+pub fn sha256(data: &[u8]) -> String {
+    let Some(mut hash) = Sha256::new() else { return String::new() };
+    hash.update(data);
+    hex(hash.finish())
+}
+
+fn digest<R: Read>(files: impl Iterator<Item = (String, u64, R)>) -> String {
+    let Some(mut hash) = Sha256::new() else { return String::new() };
+    let mut buffer = vec![0u8; 1 << 16];
+    for (name, size, content) in files {
+        // Each file's name and size come first, so no other set of files hashes the same.
+        hash.update(name.as_bytes());
+        hash.update(&[0]);
+        hash.update(&size.to_le_bytes());
+        let mut content = content.take(size);
+        while let Ok(n @ 1..) = content.read(&mut buffer) {
+            hash.update(&buffer[..n]);
+        }
+    }
+    hex(hash.finish())
+}
+
+fn hex(bytes: [u8; 32]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The files under `path`, or `path` itself, each named relative to it with `/`. Links to folders
+/// are not followed, so a folder can't loop back on itself.
+fn list(path: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        out.push((prefix.to_string(), path.to_path_buf()));
+        return;
+    };
+    for e in entries.flatten() {
+        let name = format!("{prefix}{}", e.file_name().to_string_lossy());
+        let Ok(kind) = e.file_type() else { continue };
+        if kind.is_dir() {
+            list(&e.path(), &format!("{name}/"), out);
+        } else if !(kind.is_symlink() && e.path().is_dir()) {
+            out.push((name, e.path()));
+        }
+    }
+}
+
+/// SHA-256 from Windows (CNG).
+struct Sha256(BCRYPT_HASH_HANDLE);
+
+impl Sha256 {
+    fn new() -> Option<Sha256> {
+        let mut handle = BCRYPT_HASH_HANDLE::default();
+        unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut handle, None, None, 0) }.ok().ok()?;
+        Some(Sha256(handle))
+    }
+
+    fn update(&mut self, data: &[u8]) {
+        let _ = unsafe { BCryptHashData(self.0, data, 0) };
+    }
+
+    fn finish(self) -> [u8; 32] {
+        let mut out = [0u8; 32];
+        let _ = unsafe { BCryptFinishHash(self.0, &mut out, 0) };
+        out
+    }
+}
+
+impl Drop for Sha256 {
+    fn drop(&mut self) {
+        let _ = unsafe { BCryptDestroyHash(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wallpaper(id: &str, kind: Kind, feeds: Feeds) -> Wallpaper {
+        Wallpaper { id: id.into(), title: id.into(), kind, url: String::new(), thumb: None, props: None, feeds }
+    }
+
+    const SYSTEM_AND_MUSIC: Feeds = Feeds { system: true, music: true, audio: false };
+    const MUSIC: Feeds = Feeds { system: false, music: true, audio: false };
+
+    #[test]
+    fn pages_get_only_what_was_allowed_for_their_files() {
+        let page = wallpaper("monitor", Kind::Web, SYSTEM_AND_MUSIC);
+        let music = Grant {
+            files: "a".into(),
+            allowed: Feeds { music: true, audio: true, ..Feeds::default() },
+            internet: false,
+        };
+        assert!(undecided(&page, None, "a"));
+        assert_eq!(allowed(&page, None, "a"), Feeds::default());
+        assert!(!undecided(&page, Some(&music), "a"));
+        assert_eq!(allowed(&page, Some(&music), "a"), MUSIC);
+        // Changed files take the permission back and ask again.
+        assert!(undecided(&page, Some(&music), "b"));
+        assert_eq!(allowed(&page, Some(&music), "b"), Feeds::default());
+    }
+
+    #[test]
+    fn pages_go_online_only_once_allowed_for_their_files() {
+        let page = wallpaper("weather", Kind::Web, Feeds::default());
+        let grant = Grant { files: "a".into(), internet: true, ..Grant::default() };
+        assert!(!online(&page, None, "a"));
+        assert!(online(&page, Some(&grant), "a"));
+        // Changed files take it back.
+        assert!(!online(&page, Some(&grant), "b"));
+        assert!(!online(&page, Some(&Grant { files: "a".into(), ..Grant::default() }), "a"));
+        assert!(online(&wallpaper("example.com.url", Kind::Url, Feeds::default()), None, ""));
+        assert!(!online(&wallpaper("clip.mp4", Kind::Video, Feeds::default()), Some(&grant), ""));
+    }
+
+    #[test]
+    fn only_pages_that_ask_are_asked() {
+        let all =
+            Grant { files: "a".into(), allowed: Feeds { system: true, music: true, audio: true }, internet: true };
+        let quiet = wallpaper("quiet", Kind::Web, Feeds::default());
+        assert!(!undecided(&quiet, None, "a"));
+        let site = wallpaper("example.com.url", Kind::Url, SYSTEM_AND_MUSIC);
+        assert!(!undecided(&site, None, "a"));
+        assert_eq!(allowed(&site, Some(&all), "a"), Feeds::default());
+        let shader = wallpaper("bars", Kind::Shader, Feeds { audio: true, ..Feeds::default() });
+        assert!(!undecided(&shader, None, ""));
+        assert_eq!(allowed(&shader, None, ""), Feeds { audio: true, ..Feeds::default() });
+    }
+
+    #[test]
+    fn built_in_pages_come_allowed_what_they_ask() {
+        let shipped = library::shipped("vinyl").unwrap();
+        let as_shipped = |_: &Wallpaper| shipped.clone();
+        let lib = [wallpaper("vinyl", Kind::Web, MUSIC), wallpaper("my-vinyl", Kind::Web, MUSIC)];
+        let mut grants = HashMap::new();
+        assert!(approve_bundled(&mut grants, &lib, as_shipped));
+        assert_eq!(grants["vinyl"], Grant { files: shipped.clone(), allowed: MUSIC, internet: false });
+        assert!(!grants.contains_key("my-vinyl"));
+        // Files gitwall didn't write are asked about like any others.
+        assert!(!approve_bundled(&mut grants, &lib, |_| "edited".into()));
+        assert!(undecided(&lib[0], grants.get("vinyl"), "edited"));
+        // The user's choice stays, also when a new version of gitwall brings new files.
+        grants.get_mut("vinyl").unwrap().allowed = Feeds::default();
+        assert!(!approve_bundled(&mut grants, &lib, as_shipped));
+        grants.get_mut("vinyl").unwrap().files = "an earlier version".into();
+        assert!(approve_bundled(&mut grants, &lib, as_shipped));
+        assert_eq!(grants["vinyl"], Grant { files: shipped, allowed: Feeds::default(), internet: false });
+    }
+
+    #[test]
+    fn any_change_to_the_files_shows_in_the_fingerprint() {
+        let dir = std::env::temp_dir().join("gitwall-test-fingerprint");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("js")).unwrap();
+        std::fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
+        std::fs::write(dir.join("js/a.js"), "1").unwrap();
+        let first = fingerprint(&dir);
+        assert_eq!(first.len(), 64);
+        assert_eq!(first, fingerprint_of(vec![("js/a.js".into(), b"1"), ("index.html".into(), b"<p>hi</p>")]));
+        std::fs::write(dir.join("js/a.js"), "2").unwrap();
+        let edited = fingerprint(&dir);
+        assert_ne!(edited, first);
+        std::fs::write(dir.join("js/b.js"), "").unwrap();
+        let added = fingerprint(&dir);
+        assert_ne!(added, edited);
+        std::fs::rename(dir.join("js/b.js"), dir.join("js/c.js")).unwrap();
+        assert_ne!(fingerprint(&dir), added);
+        assert_ne!(fingerprint(&dir.join("index.html")), fingerprint(&dir.join("js/a.js")));
+    }
+}

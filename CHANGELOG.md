@@ -29,3 +29,20 @@ The first release.
 - A wallpaper's `LivelyInfo.json` can name only files inside the wallpaper's own folder. gitwall leaves out one that names another file on the PC or a network share, and says why in `gitwall-log.txt` or when it is added.
 - A scene shows only pictures from its own folder. One that names any other file doesn't load, and gitwall says why.
 - gitwall reads `calendar.json` only while the calendar is on, and draws the clock and calendar over web wallpapers in a window of its own instead of inside the page, so wallpapers and websites never see the events.
+- Websites get no live data and no mouse input, whatever their `LivelyInfo.json` asks for.
+- A web wallpaper gets live data (the PC's readings, the playing song, sound levels) only after the user allows it. gitwall asks when the wallpaper is added or first shown and again after any of its files change, and **Wallpaper permissions** in the panel has a switch for each. The built-in wallpapers come allowed what they ask for, and nothing can be added under a built-in wallpaper's name.
+- Each web wallpaper is served from an address of its own and can load only the files in its own folder, so it can't read other wallpapers, the videos and pictures in the library, or their cache.
+- Pages can't download files, use the camera, microphone, location or other devices, open other apps through links, fill in forms with what was typed before, or go anywhere but their own address (websites anywhere on https). Wallpapers run InPrivate, without a right-click menu.
+- Web wallpapers run offline: they can't reach the internet, servers on the PC or the local network, or anyone over WebRTC until the user turns on **The internet** for them under **Wallpaper permissions**, which turns off again when their files change. The panel and the media player run offline too.
+- A `scene.json` with huge numbers, such as a particle that lives for ever or an emitter with no limit, no longer makes gitwall hang or run out of memory: a scene keeps at most 20,000 particles and starts within a moment.
+- A scene picture larger than 8192 pixels on a side gets a message instead of taking all the memory.
+- An added zip may unpack to at most 2 GB and 10,000 files, a zip bomb gets a message instead of filling the disk, and links in a zip are left out.
+- A shader or scene that takes more than ten seconds to start gets a message instead of freezing gitwall.
+- A wallpaper that crashed or froze gitwall while loading is left out at the next start, and a web wallpaper whose page stops working three times in a minute is no longer reloaded, until chosen again in the panel; `gitwall-log.txt` says why.
+- A new version no longer runs beside an old copy that doesn't close within ten seconds: it says so and exits.
+- Settings that can't be read are kept as `gitwall-settings.json.bad` instead of being written over with the defaults, and `gitwall-log.txt` says why.
+- Music-reactive wallpapers read the sound card's samples by their real format, 16- or 32-bit whole numbers or 32-bit floats, and stay still on any other format instead of reading past the sound buffer.
+- `gitwall.exe` has the C runtime built in, so it runs without the Visual C++ Redistributable and never loads a `vcruntime140.dll` placed beside it.
+- `gitwall.exe` is built with Control Flow Guard and marked for hardware shadow stacks, so Windows stops more attempts to take over a running gitwall.
+- gitwall loads Windows DLLs from System32 only, never from its own folder, so a DLL saved next to `gitwall.exe` in Downloads can't run inside it. Shaders are compiled with Windows' own compiler, so gitwall no longer looks for DXC's `dxcompiler.dll`.
+- The release zip stores its paths with forward slashes, so it unpacks into a `gitwall` folder with any unzip tool.
