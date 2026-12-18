@@ -66,3 +66,50 @@ Open the pull request against `main` and fill in its checklist. It can be merged
    ```
 
 4. GitHub builds the zip, attests that it built it from the tag, and opens a draft release with that version's changelog section, the zip's SHA-256 and how to check the attestation. Check the draft, then publish it.
+
+## Packaging
+
+To make the release zip on Windows, from a checkout with no uncommitted changes (add `-AllowDirty` to package them anyway, for a test):
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1
+```
+
+From Linux, cross-compile and package with mingw-w64:
+
+```
+rustup target add x86_64-pc-windows-gnu
+sudo apt install mingw-w64 zip
+./scripts/package.sh
+```
+
+Both scripts build `dist/gitwall-<version>.zip` with `gitwall.exe`, an empty `calendar.json` and a short `README.txt`. The Linux build also needs `WebView2Loader.dll` next to the exe, so it adds that too, and it lacks the Windows build's hardening: the C runtime built in, Control Flow Guard, shadow stacks, and DLLs from System32 only, which `package.ps1` checks the exe for. The version comes from `Cargo.toml`, and the scripts keep local folder paths out of the exe, so publish releases built with them, preferably with `package.ps1`, as the release job does.
+
+## Layout
+
+```
+crates/
+  gitwall-host/     the app, gitwall.exe
+    src/
+      main.rs       startup, tray icon, event loop
+      app.rs        wallpapers per monitor, control panel, settings
+      native.rs     runs shader and scene wallpapers, one drawing thread per monitor
+      picture.rs    shows still pictures without a page or the graphics card
+      desktop.rs    placing windows behind the desktop icons; monitors; full-screen detection
+      input.rs      forwards desktop mouse input to wallpapers
+      library.rs    the wallpapers folder, built-in wallpapers, importing
+      feeds.rs      live system readings, the playing song and audio levels
+      audio.rs      hears what the PC plays and splits it into 128 levels
+      clock.rs      the clock and calendar over shader and scene wallpapers
+      config.rs     saved settings
+      calendar.rs   calendar event sources (implement `calendar::Source` to add one)
+      system.rs     single running copy, start with Windows, battery
+      bench.rs      --bench: measures every built-in wallpaper
+    web/            control panel, media player and the overlay injected into wallpapers
+    assets/         icon and Windows manifest
+  gitwall-render/   GPU drawing with wgpu: shaders and sprites
+  gitwall-scene/    scene files: layers, keyframes, parallax and particles; no GPU code
+wallpapers/         built-in wallpapers (embedded into the exe)
+docs/               the wallpaper formats
+scripts/            release packaging and the app check
+```
