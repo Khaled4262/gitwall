@@ -41,6 +41,7 @@ pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
             system: w.feeds.system && g.allowed.system,
             music: w.feeds.music && g.allowed.music,
             audio: w.feeds.audio && g.allowed.audio,
+            volume: w.feeds.volume && g.allowed.volume,
         },
         _ => Feeds::default(),
     }
@@ -83,6 +84,7 @@ pub fn describe(f: Feeds) -> String {
         (f.system, "• how busy the PC is: its processor, graphics card, memory and network, and their names"),
         (f.music, "• the song playing in any app: its title, artist and cover"),
         (f.audio, "• the sound the PC plays, as volume levels"),
+        (f.volume, "• the PC's volume, which it can read and change"),
     ];
     lines.iter().filter(|(asked, _)| *asked).map(|(_, line)| *line).collect::<Vec<_>>().join("\n")
 }
@@ -280,8 +282,8 @@ mod tests {
         Wallpaper { id: id.into(), title: id.into(), kind, url: String::new(), thumb: None, props: None, feeds }
     }
 
-    const SYSTEM_AND_MUSIC: Feeds = Feeds { system: true, music: true, audio: false };
-    const MUSIC: Feeds = Feeds { system: false, music: true, audio: false };
+    const SYSTEM_AND_MUSIC: Feeds = Feeds { system: true, music: true, audio: false, volume: false };
+    const MUSIC: Feeds = Feeds { system: false, music: true, audio: false, volume: false };
 
     #[test]
     fn pages_get_only_what_was_allowed_for_their_files() {
@@ -315,8 +317,11 @@ mod tests {
 
     #[test]
     fn only_pages_that_ask_are_asked() {
-        let all =
-            Grant { files: "a".into(), allowed: Feeds { system: true, music: true, audio: true }, internet: true };
+        let all = Grant {
+            files: "a".into(),
+            allowed: Feeds { system: true, music: true, audio: true, volume: true },
+            internet: true,
+        };
         let quiet = wallpaper("quiet", Kind::Web, Feeds::default());
         assert!(!undecided(&quiet, None, "a"));
         let site = wallpaper("example.com.url", Kind::Url, SYSTEM_AND_MUSIC);

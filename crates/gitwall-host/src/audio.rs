@@ -1,8 +1,10 @@
 //! Levels of the sound the PC is playing, for music-reactive wallpapers: what goes to the
 //! speakers is captured (WASAPI loopback, nothing is recorded from a microphone), and split into
 //! 128 bands from low to high, each mostly between 0 and 1, as Lively's `livelyAudioListener` has it.
+//! It also reads and sets the PC's volume, for wallpapers the user allowed to.
 use std::collections::VecDeque;
 use std::f32::consts::PI;
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
@@ -11,6 +13,25 @@ use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 pub const BANDS: usize = 128;
 /// Samples per analysis: about 43 ms at 48 kHz, fine enough to tell the low notes apart.
 const SIZE: usize = 2048;
+
+/// The volume of the speakers, from 0 to 1.
+pub fn volume() -> Option<f32> {
+    unsafe { endpoint()?.GetMasterVolumeLevelScalar().ok() }
+}
+
+/// Set the volume of the speakers to `level`, from 0 to 1.
+pub fn set_volume(level: f32) {
+    if let Some(endpoint) = endpoint() {
+        let _ = unsafe { endpoint.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), std::ptr::null()) };
+    }
+}
+
+fn endpoint() -> Option<IAudioEndpointVolume> {
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.Activate(CLSCTX_ALL, None).ok()
+    }
+}
 
 /// How the sound card's mix format stores one sample.
 #[derive(Clone, Copy, PartialEq, Debug)]

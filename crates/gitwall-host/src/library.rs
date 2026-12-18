@@ -66,6 +66,8 @@ pub struct Feeds {
     pub music: bool,
     /// `--audio`: levels of the sound the PC is playing.
     pub audio: bool,
+    /// `--volume`: the PC's volume, which the page can read and set.
+    pub volume: bool,
 }
 
 impl Feeds {
@@ -85,6 +87,7 @@ impl Feeds {
             system: arguments.contains("--system-information"),
             music: arguments.contains("--system-nowplaying"),
             audio: arguments.contains("--audio") || listens(),
+            volume: arguments.contains("--volume"),
         }
     }
 }
@@ -715,9 +718,12 @@ mod tests {
 
     #[test]
     fn websites_get_no_live_data() {
-        let asks = "--system-information --system-nowplaying --audio";
+        let asks = "--system-information --system-nowplaying --audio --volume";
         assert_eq!(Feeds::new(asks, Kind::Url, Path::new("")), Feeds::default());
-        assert_eq!(Feeds::new(asks, Kind::Web, Path::new("")), Feeds { system: true, music: true, audio: true });
+        assert_eq!(
+            Feeds::new(asks, Kind::Web, Path::new("")),
+            Feeds { system: true, music: true, audio: true, volume: true }
+        );
     }
 
     #[test]

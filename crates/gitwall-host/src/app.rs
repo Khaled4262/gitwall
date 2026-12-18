@@ -1,4 +1,5 @@
 //! Application state: one wallpaper per monitor, the control panel and the settings that tie them together.
+use crate::audio;
 use crate::clock::Cards;
 use crate::config::Config;
 use crate::consent::{self, Grant};
@@ -538,11 +539,14 @@ impl App {
         } else {
             String::new()
         };
+        let level = if w.feeds.volume { audio::volume() } else { None };
+        let level = level.map_or(String::new(), |v| format!("window.gitwallVolume && gitwallVolume({v});"));
         let apply_settings = format!(
             "addEventListener('load', () => {{ const p = {settings}; \
              if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} {level} }})"
         );
         let reach = reach(w);
+        let (volume, origin) = (w.feeds.volume, reach.clone());
         let view = self
             .builder(online)?
             .with_initialization_script_for_main_only(overlay, true)
@@ -552,6 +556,13 @@ impl App {
             .with_incognito(true)
             .with_default_context_menus(false)
             .with_navigation_handler(move |url| url.starts_with(&reach))
+            // A page the user allowed to may set the PC's volume, with {"volume": 0 to 1}.
+            .with_ipc_handler(move |r| {
+                let level = serde_json::from_str::<Value>(r.body()).ok().and_then(|m| m["volume"].as_f64());
+                if let Some(level) = level.filter(|_| volume && r.uri().to_string().starts_with(&origin)) {
+                    audio::set_volume(level as f32);
+                }
+            })
             .build(host)
             .ok()?;
         lock(&view);
@@ -965,6 +976,7 @@ impl App {
             "system" => allowed.system = on,
             "music" => allowed.music = on,
             "audio" => allowed.audio = on,
+            "volume" => allowed.volume = on,
             _ => return,
         }
         self.cfg.grants.insert(id.to_string(), Grant { files, allowed, internet });
