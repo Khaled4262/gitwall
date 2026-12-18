@@ -119,13 +119,6 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1 # builds dist\gitwa
 
 CI runs the first four plus a dependency check. [TESTING.md](TESTING.md) lists the checks before a release.
 
-## Screenshots to capture
-
-Save these in `docs/screenshots/`, then delete this section. Use the panel at its normal width, with Koi Pond selected.
-
-- `panel-dark.png`: the panel in the dark theme with **Wallpaper settings** open.
-- `command-box.png`: the panel after pressing **Ctrl K**, with nothing typed.
-
 ## Contributing
 
 Work on a branch, keep commits small, and open a pull request against `main`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. See also [PRIVACY.md](PRIVACY.md) and [CHANGELOG.md](CHANGELOG.md).
