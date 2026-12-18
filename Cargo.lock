@@ -885,7 +885,7 @@ dependencies = [
 
 [[package]]
 name = "gitwall-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "embed-resource",
  "gitwall-render",
@@ -907,7 +907,7 @@ dependencies = [
 
 [[package]]
 name = "gitwall-render"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "pollster",
  "raw-window-handle",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "gitwall-scene"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",

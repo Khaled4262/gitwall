@@ -4,6 +4,8 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
 ### Added
 
 - **Hold to quit** in the control panel, which keeps your desktop shortcut, closes gitwall, and also makes sure it ends if a browser process won't stop. Hold **Delete gitwall from this PC** to remove it for good.
