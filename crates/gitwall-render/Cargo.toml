@@ -10,4 +10,4 @@ publish = false
 [dependencies]
 raw-window-handle = "0.6"
 wgpu = { version = "31", default-features = false, features = ["std", "dx12", "wgsl"] }
-pollster = "0.4"
+pollster = "1.0"
