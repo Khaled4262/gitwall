@@ -1,7 +1,0 @@
-{
-  "Title": "Aurora",
-  "Desc": "Northern lights over a still lake, drawn on the graphics card.",
-  "Author": "gitwall",
-  "License": "MIT",
-  "FileName": "shader.wgsl"
-}

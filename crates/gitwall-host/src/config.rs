@@ -12,7 +12,7 @@ use std::{
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Display device name -> wallpaper id.
+    /// Display device name -> wallpaper id; an empty id leaves the display without one.
     pub displays: HashMap<String, String>,
     /// Wallpaper id -> its customised settings.
     pub props: HashMap<String, Map<String, Value>>,
@@ -30,6 +30,8 @@ pub struct Config {
     pub mouse: bool,
     /// Minutes between changing each display to the next wallpaper; 0 keeps the same one.
     pub rotate: u32,
+    /// The control panel's colors: `auto` follows Windows, or `dark` or `light`.
+    pub theme: String,
     /// Wallpaper id -> the live data the user let it have (see `consent`).
     pub grants: HashMap<String, Grant>,
     /// Why the saved settings couldn't be used, if they couldn't (see `load`).
@@ -52,6 +54,7 @@ impl Default for Config {
             calendar: false,
             mouse: true,
             rotate: 0,
+            theme: "auto".into(),
             grants: HashMap::new(),
             unreadable: None,
         }

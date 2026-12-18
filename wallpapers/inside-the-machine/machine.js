@@ -25,12 +25,12 @@ const PARTS = [
   { id: 'io', name: 'Rear I/O', info: 'USB, network and audio ports', x: 150, y: 110, w: 230, h: 420 },
   { id: 'vrm', name: 'Power stages (VRM)', info: 'Turn 12 V into the ~1.2 V the CPU needs', x: 430, y: 150, w: 470, h: 90 },
   { id: 'vrm2', name: 'Power stages (VRM)', info: 'Turn 12 V into the ~1.2 V the CPU needs', x: 430, y: 260, w: 90, h: 330 },
-  { id: 'cpu', name: 'CPU', info: '16 cores · 32 threads · 5.0 GHz boost', x: 570, y: 280, w: 270, h: 270 },
-  { id: 'ram', name: 'Memory (DDR5)', info: '4 × 16 GB · 6000 MT/s', x: 950, y: 150, w: 190, h: 470 },
-  { id: 'power', name: '24-pin power', info: 'Main power from the power supply', x: 1200, y: 200, w: 70, h: 300 },
-  { id: 'ssd', name: 'NVMe SSD', info: '2 TB · PCIe 4.0 · 7 GB/s', x: 560, y: 630, w: 420, h: 70 },
-  { id: 'chipset', name: 'Chipset', info: 'Routes USB, SATA and extra PCIe lanes', x: 1220, y: 560, w: 190, h: 170 },
-  { id: 'gpu', name: 'Graphics card', info: '16 GB GDDR6X · 3 fans · 10,000+ shader cores', x: 150, y: 760, w: 1300, h: 260 },
+  { id: 'cpu', name: 'CPU', info: 'Flagship · 24 cores · 48 threads · 6.0 GHz boost · 128 MB cache', x: 570, y: 280, w: 270, h: 270 },
+  { id: 'ram', name: 'Memory (DDR5)', info: '4 × 48 GB · 192 GB · DDR5-8400 · CL36', x: 950, y: 150, w: 190, h: 470 },
+  { id: 'power', name: '24-pin power', info: 'Main power from a 1600 W Titanium power supply', x: 1200, y: 200, w: 70, h: 300 },
+  { id: 'ssd', name: 'NVMe SSD', info: '4 TB · PCIe 5.0 · 14 GB/s · finned heatsink', x: 560, y: 630, w: 420, h: 70 },
+  { id: 'chipset', name: 'Chipset', info: 'Routes PCIe 5.0, USB4, SATA and Wi-Fi 7', x: 1220, y: 560, w: 190, h: 170 },
+  { id: 'gpu', name: 'Graphics card', info: '32 GB GDDR7 · 21,000+ shader cores · vapor chamber · 3 fans · 575 W', x: 150, y: 760, w: 1300, h: 260 },
   { id: 'sata', name: 'SATA ports', info: 'Connect hard drives and older SSDs', x: 1490, y: 780, w: 90, h: 210 },
   { id: 'cmos', name: 'CMOS battery', info: 'Keeps the clock and BIOS settings alive', x: 1480, y: 600, w: 76, h: 76 },
   { id: 'fan', name: 'Case fan', info: '140 mm · pulls cool air through the case', x: 1620, y: 180, w: 280, h: 280 },
@@ -198,7 +198,8 @@ function drawBoard() {
   c.fillStyle = 'rgba(0,0,0,.5)'; rect(c, cp.x + 5, cp.y + 7, cp.w, cp.h, 14); c.fill();
   c.fillStyle = metal(c, cp.x, cp.y, cp.w, cp.h, 1.02); rect(c, cp.x, cp.y, cp.w, cp.h, 14); c.fill();
   c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 1.5; c.stroke();
-  text(c, 'GW-9000X', cp.x + 24, cp.y + 46, 20, 'rgba(40,45,50,.75)');
+  text(c, 'GW-9990X', cp.x + 24, cp.y + 46, 20, 'rgba(40,45,50,.75)');
+  text(c, '24-CORE  6.0 GHz', cp.x + 24, cp.y + 70, 12, 'rgba(40,45,50,.6)');
   text(c, 'DIFFUSED IN 2026', cp.x + 24, cp.y + cp.h - 46, 11, 'rgba(40,45,50,.5)');
   text(c, '9X4-2B71  ▲', cp.x + 24, cp.y + cp.h - 28, 11, 'rgba(40,45,50,.5)');
   for (let i = 0; i < 7; i++) capacitor(c, cp.x - 40 + i * 52, cp.y + cp.h + 46, 9);
@@ -212,11 +213,12 @@ function drawBoard() {
     c.fillStyle = '#d7dbe0'; c.fillRect(x - 4, ram.y - 10, 38, 6); c.fillRect(x - 4, ram.y + ram.h + 4, 38, 6);
     c.fillStyle = 'rgba(0,0,0,.5)'; rect(c, x + 4, ram.y + 6, 30, ram.h - 20, 3); c.fill();
     const rg = c.createLinearGradient(x, 0, x + 30, 0);
-    rg.addColorStop(0, '#2b2f35'); rg.addColorStop(0.5, '#4a5059'); rg.addColorStop(1, '#23272c');
+    rg.addColorStop(0, '#59616b'); rg.addColorStop(0.5, '#a9b2bc'); rg.addColorStop(1, '#4b535d');
     c.fillStyle = rg; rect(c, x, ram.y + 30, 30, ram.h - 50, 3); c.fill();
-    c.strokeStyle = 'rgba(0,0,0,.4)'; c.lineWidth = 1;
+    c.fillStyle = '#d9b45a'; c.fillRect(x, ram.y + 30, 30, 3); c.fillRect(x, ram.y + ram.h - 23, 30, 3);
+    c.strokeStyle = 'rgba(0,0,0,.3)'; c.lineWidth = 1;
     for (let y = ram.y + 60; y < ram.y + ram.h - 30; y += 14) { c.beginPath(); c.moveTo(x + 4, y); c.lineTo(x + 26, y + 6); c.stroke(); }
-    text(c, 'DDR5', x + 15, ram.y + ram.h - 30, 9, 'rgba(255,255,255,.4)', 'center');
+    text(c, 'DDR5', x + 15, ram.y + ram.h - 34, 9, 'rgba(20,24,28,.7)', 'center');
     text(c, `A${i + 1}`, x + 15, ram.y + ram.h + 28, 10, undefined, 'center');
   }
 
@@ -235,13 +237,16 @@ function drawBoard() {
   chip(c, sd.x + 140, sd.y + 12, 90, 46, 'NAND');
   chip(c, sd.x + 250, sd.y + 14, 60, 42, 'CTRL');
   c.fillStyle = '#d4b25c'; for (let i = 0; i < 16; i++) c.fillRect(sd.x + sd.w - 4, sd.y + 6 + i * 3.6, 8, 2);
-  text(c, 'M.2_1  NVMe 2TB', sd.x, sd.y - 8, 11);
+  heatsink(c, sd.x + 14, sd.y - 6, 330, sd.h + 4, false);
+  c.fillStyle = 'rgba(10,12,14,.8)'; rect(c, sd.x + 120, sd.y + 18, 120, 30, 4); c.fill();
+  text(c, 'GEN5  14 GB/s', sd.x + 180, sd.y + 38, 12, 'rgba(78,242,255,.75)', 'center');
+  text(c, 'M.2_1  NVMe 4TB', sd.x, sd.y - 14, 11);
 
   // Chipset heatsink
   const cs = part('chipset');
   heatsink(c, cs.x, cs.y, cs.w, cs.h, false);
   c.fillStyle = 'rgba(10,12,14,.75)'; rect(c, cs.x + 35, cs.y + 50, cs.w - 70, cs.h - 100, 6); c.fill();
-  text(c, 'GW', cs.x + cs.w / 2, cs.y + cs.h / 2 + 7, 22, 'rgba(78,242,255,.6)', 'center');
+  text(c, 'GW X990', cs.x + cs.w / 2, cs.y + cs.h / 2 + 7, 20, 'rgba(78,242,255,.6)', 'center');
 
   // SATA ports
   const st = part('sata');
@@ -267,7 +272,18 @@ function drawBoard() {
   c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 2; c.stroke();
   c.strokeStyle = 'rgba(255,255,255,.05)'; c.lineWidth = 1;
   for (let i = 0; i < 26; i++) { c.beginPath(); c.moveTo(gp.x + 20 + i * 50, gp.y + 8); c.lineTo(gp.x + i * 50 - 40, gp.y + gp.h - 8); c.stroke(); }
-  text(c, 'GW GRAPHICS  16G', gp.x + 30, gp.y + 34, 15, 'rgba(255,255,255,.45)');
+  text(c, 'GW GRAPHICS  32G', gp.x + 30, gp.y + 34, 15, 'rgba(255,255,255,.45)');
+  // a small status screen and the 16-pin power connector of a flagship card
+  const lcd = c.createLinearGradient(0, gp.y + 60, 0, gp.y + 170);
+  lcd.addColorStop(0, '#0a1a22'); lcd.addColorStop(1, '#04090c');
+  c.fillStyle = lcd; rect(c, gp.x + gp.w - 158, gp.y + 70, 128, 100, 8); c.fill();
+  c.strokeStyle = 'rgba(78,242,255,.35)'; c.lineWidth = 2; c.stroke();
+  text(c, '575 W', gp.x + gp.w - 94, gp.y + 112, 24, 'rgba(255,190,80,.85)', 'center');
+  text(c, 'VAPOR CHAMBER', gp.x + gp.w - 94, gp.y + 142, 10, 'rgba(200,215,225,.55)', 'center');
+  c.fillStyle = '#0b0c0e'; rect(c, gp.x + gp.w - 250, gp.y - 22, 110, 30, 4); c.fill();
+  c.fillStyle = '#c9a85a'; for (let i = 0; i < 12; i++) c.fillRect(gp.x + gp.w - 242 + i * 8.5, gp.y - 14, 5, 12);
+  c.fillStyle = 'rgba(255,180,60,.9)'; c.fillRect(gp.x + gp.w - 250, gp.y + 2, 110, 3);
+  text(c, '12V-2x6', gp.x + gp.w - 195, gp.y - 30, 11, undefined, 'center');
   c.fillStyle = '#d4b25c'; for (let i = 0; i < 60; i++) c.fillRect(gp.x + 340 + i * 9, gp.y - 10, 5, 10);
   text(c, 'PCIE_X16', gp.x + 340, gp.y - 18, 11);
   // fan rings (blades animate)
@@ -293,7 +309,7 @@ function drawBoard() {
     else chip(c, x, y, rr(14, 30), rr(10, 22));
   }
   // silkscreen
-  text(c, 'GW-Z990 MOTHERBOARD  REV 1.0', 1050, 1060, 13);
+  text(c, 'GW-X990 EXTREME MOTHERBOARD  REV 2.0', 1050, 1060, 13);
   text(c, 'CPU_FAN', 860, 150, 11); text(c, 'DIMM_A1-A4', 950, 135, 11); text(c, 'CHA_FAN1', 1600, 165, 11); text(c, 'CHA_FAN2', 1600, 505, 11);
 }
 

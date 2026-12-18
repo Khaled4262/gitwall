@@ -255,23 +255,10 @@ const BUNDLED: &[(&str, &[u8], bool)] = &[
     ("vinyl/LivelyInfo.json", include_bytes!("../../../wallpapers/vinyl/LivelyInfo.json"), true),
     ("vinyl/LivelyProperties.json", include_bytes!("../../../wallpapers/vinyl/LivelyProperties.json"), true),
     ("vinyl/preview.jpg", include_bytes!("../../../wallpapers/vinyl/preview.jpg"), true),
-    ("aurora/shader.wgsl", include_bytes!("../../../wallpapers/aurora/shader.wgsl"), true),
-    ("aurora/LivelyInfo.json", include_bytes!("../../../wallpapers/aurora/LivelyInfo.json"), true),
-    ("aurora/LivelyProperties.json", include_bytes!("../../../wallpapers/aurora/LivelyProperties.json"), true),
-    ("aurora/preview.jpg", include_bytes!("../../../wallpapers/aurora/preview.jpg"), true),
     ("tide/shader.wgsl", include_bytes!("../../../wallpapers/tide/shader.wgsl"), true),
     ("tide/LivelyInfo.json", include_bytes!("../../../wallpapers/tide/LivelyInfo.json"), true),
     ("tide/LivelyProperties.json", include_bytes!("../../../wallpapers/tide/LivelyProperties.json"), true),
     ("tide/preview.jpg", include_bytes!("../../../wallpapers/tide/preview.jpg"), true),
-    ("fireflies/scene.json", include_bytes!("../../../wallpapers/fireflies/scene.json"), true),
-    ("fireflies/LivelyInfo.json", include_bytes!("../../../wallpapers/fireflies/LivelyInfo.json"), true),
-    ("fireflies/far.png", include_bytes!("../../../wallpapers/fireflies/far.png"), true),
-    ("fireflies/mid.png", include_bytes!("../../../wallpapers/fireflies/mid.png"), true),
-    ("fireflies/near.png", include_bytes!("../../../wallpapers/fireflies/near.png"), true),
-    ("fireflies/preview.jpg", include_bytes!("../../../wallpapers/fireflies/preview.jpg"), true),
-    ("spectrum/shader.wgsl", include_bytes!("../../../wallpapers/spectrum/shader.wgsl"), true),
-    ("spectrum/LivelyInfo.json", include_bytes!("../../../wallpapers/spectrum/LivelyInfo.json"), true),
-    ("spectrum/preview.jpg", include_bytes!("../../../wallpapers/spectrum/preview.jpg"), true),
 ];
 
 /// The built-in wallpapers, by id.
@@ -291,7 +278,17 @@ pub fn shipped(id: &str) -> Option<String> {
     (!files.is_empty()).then(|| consent::fingerprint_of(files))
 }
 
+/// Built-in wallpapers that later versions left out. `install_bundled` removes their folders, but
+/// only while their `LivelyInfo.json` still says gitwall wrote them.
+const RETIRED: &[&str] = &["aurora", "fireflies", "spectrum"];
+
 pub fn install_bundled() {
+    for name in RETIRED {
+        let folder = walls_dir().join(name);
+        if read_json(&folder.join("LivelyInfo.json")).is_some_and(|i| i["Author"] == "gitwall") {
+            let _ = fs::remove_dir_all(folder);
+        }
+    }
     for (rel, bytes, replace) in BUNDLED {
         let path = walls_dir().join(rel);
         if *replace || !path.exists() {
