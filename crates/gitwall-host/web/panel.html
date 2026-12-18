@@ -5,18 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gitwall</title><link rel="stylesheet" href="panel.css"></head><body>
 <main id="page">
-<header class="top"><h1>gitwall <span id="version"></span></h1><button id="paused">Pause</button></header>
+<header class="top"><h1>gitwall <span id="version"></span></h1>
+  <div class="tools">
+    <button id="theme" class="icon" aria-label="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="bitten"><rect width="24" height="24" fill="#fff"/><circle id="bite" cx="18" cy="7" r="0" fill="#000"/></mask><circle id="sun" cx="12" cy="12" r="5" mask="url(#bitten)"/><path id="rays" d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
+    <button id="paused" class="icon" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="a"/><path class="b"/></svg></button>
+  </div>
+</header>
 <div class="chips" id="displays"></div>
 
 <h2>Wallpaper</h2>
 <section class="panel">
   <div id="grid"></div>
-  <div class="links"><button id="addUrl" aria-expanded="false" aria-controls="site">+ Website</button><button id="folder">Open folder</button></div>
-  <form id="site" hidden><label class="sr" for="url">Website address</label><input type="text" id="url" inputmode="url" placeholder="https://" spellcheck="false"><button>Add</button></form>
+  <div class="links"><button id="folder">Open folder</button></div>
 </section>
 
-<h2>Screen</h2>
-<section class="panel">
+<details name="more" id="settingsBox" open><summary>Wallpaper settings</summary><section class="panel">
   <div class="row stack"><label for="fps">Frame rate <b id="fpsv"></b></label>
     <div class="dial"><input type="range" id="fps" min="30" max="240" step="1"><div class="marks" id="marks" aria-hidden="true"></div></div></div>
   <div class="row stack"><label for="brightness">Brightness <b id="brightnessv"></b></label>
@@ -26,21 +29,28 @@
   <label class="row"><span>Calendar</span><input type="checkbox" class="sw opt" id="calendar"></label>
   <div class="row stack"><span>Change wallpaper</span><span class="seg" id="rotate" role="group" aria-label="Change wallpaper"></span></div>
   <label class="row"><span>Wallpaper reacts to the mouse</span><input type="checkbox" class="sw opt" id="mouse"></label>
-</section>
-
-<details name="more" id="grantsBox"><summary>Wallpaper permissions</summary><section class="panel" id="grants"></section></details>
-<details name="more" id="propsBox"><summary>Wallpaper settings</summary><section class="panel" id="side"></section></details>
+  <div id="sideBox"><h3 id="sideTitle"></h3><div id="side"></div></div>
+</section></details>
 <details name="more"><summary>More</summary><section class="panel">
+  <div id="grantsBox"><h3>Wallpaper permissions</h3><div id="grants"></div></div>
   <label class="row"><span>Pause behind full-screen apps</span><input type="checkbox" class="sw opt" id="pauseOnCover"></label>
   <label class="row"><span>Pause on battery</span><input type="checkbox" class="sw opt" id="pauseOnBattery"></label>
-  <div class="row stack"><span>Theme</span><span class="seg three" id="theme" role="group" aria-label="Theme"></span></div>
   <label class="row"><span>Start with Windows</span><input type="checkbox" class="sw opt" id="autostart"></label>
   <div class="row"><span>Shortcut on the desktop</span><button id="desktopShortcut">Add</button></div>
-  <div class="row"><span>Remove gitwall from this PC</span><button id="remove" class="hold" aria-describedby="removeNote">Hold to remove</button></div>
-  <p class="note" id="removeNote">gitwall quits, and its shortcuts, its start with Windows and its data in AppData go. The
-    wallpapers you added and your settings stay in the gitwall folder: delete that folder to remove them too.</p>
+  <div class="row"><span>Delete gitwall from this PC</span><button id="remove" class="hold danger">Hold to delete</button></div>
 </section></details>
-<button id="quit" class="wide">Quit gitwall</button>
+<div class="foot">
+  <button id="cmdk">Commands <kbd>Ctrl K</kbd></button>
+  <button id="quit" class="hold danger">Hold to quit</button>
+</div>
 </main>
+
+<div id="palette" hidden>
+  <div id="box" role="dialog" aria-modal="true" aria-label="Commands">
+    <input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="cmds" aria-label="Type a command" placeholder="Type a command" autocomplete="off" spellcheck="false">
+    <ul id="cmds" role="listbox"></ul>
+    <p class="hint">Up and down to move, Enter to run, Esc to close</p>
+  </div>
+</div>
 <script src="panel.js"></script>
 </body></html>

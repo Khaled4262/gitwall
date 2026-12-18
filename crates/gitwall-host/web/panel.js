@@ -9,20 +9,17 @@ const on = (el, type, f, o) => el.addEventListener(type, f, o);
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 // The live data a web wallpaper can ask for, by the names gitwall gives them.
 const MARKS = [30, 60, 120, 240], MAX_FPS = 240;
-const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: 'The song playing', audio: 'Sound levels'};
+const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: 'The song playing', audio: 'Sound levels', volume: 'Your PC\'s volume'};
 
 for (const el of document.querySelectorAll('.opt')) on(el, 'change', () => send({cmd: 'opt', key: el.id, value: el.checked}));
 on($('paused'), 'click', () => send({cmd: 'opt', key: 'paused', value: !S.paused}));
-on($('quit'), 'click', () => send({cmd: 'quit'}));
+on($('theme'), 'click', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'}));
 on($('brightness'), 'input', e => { dial(e.target); send({cmd: 'opt', key: 'brightness', value: +e.target.value}); });
-on($('addUrl'), 'click', () => site($('site').hidden));
-on($('site'), 'submit', e => { e.preventDefault(); if ($('url').value.trim()) send({cmd: 'addUrl', url: $('url').value.trim()}); site(false); });
 on($('folder'), 'click', () => send({cmd: 'folder'}));
 on($('desktopShortcut'), 'click', e => { send({cmd: 'desktopShortcut'}); e.target.textContent = 'Added'; });
 hold($('remove'), () => send({cmd: 'remove'}));
-for (const key of ['rotate', 'theme']) {
-  on($(key), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'opt', key, value: b.dataset.v}); });
-}
+hold($('quit'), () => send({cmd: 'quit'}));
+on($('rotate'), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'opt', key: 'rotate', value: +b.dataset.v}); });
 // The frame-rate dial clings to its marks: 30, 60, 120 and Max (the right end).
 on($('fps'), 'input', e => {
   const near = MARKS.find(m => Math.abs(m - e.target.value) <= 6);
@@ -47,19 +44,15 @@ on($('side'), 'click', e => {
   if (b && b.dataset.press) send({cmd: 'prop', id: side.w.id, key: side.keys[+b.dataset.press], value: true, once: true});
   else if (b && b.dataset.reset) send({cmd: 'reset', id: side.w.id});
 });
-// Esc closes the website box, or else the open section.
+// Esc closes the command box, or else the open section.
 on(document, 'keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (!$('site').hidden) return site(false);
+  if (e.key !== 'Escape' || !$('palette').hidden) return;
   const open = document.querySelector('details[open]');
   if (open) { open.open = false; open.querySelector('summary').focus(); }
 });
 
-function site(show) {
-  $('site').hidden = !show;
-  $('addUrl').setAttribute('aria-expanded', show);
-  if (show) { $('url').value = ''; $('url').focus(); } else $('addUrl').focus();
-}
+// Whether the panel is showing its dark colors, whichever way the theme was chosen.
+const dark = () => S.theme === 'dark' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
 
 // Brightness and frame rate: the fill follows the dot, and a label says what it is set to.
 function dial(input) {
@@ -168,15 +161,16 @@ function render(state) {
   else if (sel !== '*' && !S.displays.some(d => d.name === sel)) sel = '*';
   for (const k of ['pauseOnCover', 'pauseOnBattery', 'autostart', 'icons', 'clock', 'calendar', 'mouse']) $(k).checked = S[k];
   // One clear primary action: Resume, while paused.
-  $('paused').textContent = S.paused ? 'Resume' : 'Pause';
-  $('paused').classList.toggle('primary', S.paused);
+  $('paused').classList.toggle('resume', S.paused);
+  $('paused').setAttribute('aria-label', S.paused ? 'Resume' : 'Pause');
+  $('theme').classList.toggle('light', !dark());
+  $('theme').setAttribute('aria-label', dark() ? 'Switch to light theme' : 'Switch to dark theme');
   $('version').textContent = 'v' + S.version;
   for (const [input, value] of [[$('brightness'), S.brightness], [$('fps'), S.fps || MAX_FPS]]) {
     if (document.activeElement !== input) { input.value = value; dial(input); }
   }
   const choices = (list, now) => list.map(([v, t]) => `<button aria-pressed="${now === v}" data-v="${v}">${t}</button>`).join('');
-  $('rotate').innerHTML = choices([[0, 'Never'], [15, '15 min'], [60, 'Hourly'], [1440, 'Daily']], S.rotate);
-  $('theme').innerHTML = choices([['auto', 'Auto'], ['dark', 'Dark'], ['light', 'Light']], S.theme);
+  $('rotate').innerHTML = choices([[0, 'Off'], [60, '1 hour'], [180, '3 hours'], [1440, '24 hours']], S.rotate);
   const chips = S.displays.length > 1 ? [{name: '*', label: 'All displays'}, ...S.displays] : [];
   $('displays').innerHTML = chips.map(d =>
     `<button aria-pressed="${d.name === sel}" data-name="${esc(d.name)}">${esc(d.label)}</button>`).join('');
@@ -196,8 +190,9 @@ function side(w) {
   $('grants').innerHTML = G ? Object.keys(GRANTS).filter(k => G.asks[k]).map(k =>
     `<label class="row"><span>${GRANTS[k]}</span><input type="checkbox" class="sw" data-grant="${k}" ${G.has[k] ? 'checked' : ''}></label>`).join('') : '';
   const P = (w && w.props) || {};
-  $('propsBox').hidden = !Object.keys(P).length;
+  $('sideBox').hidden = !Object.keys(P).length;
   if (!w) return;
+  $('sideTitle').textContent = w.title + ' settings';
   const vals = S.values[w.id] || {};
   let h = '';
   side.keys = Object.keys(P);
@@ -217,6 +212,63 @@ function side(w) {
     }
   });
   $('side').innerHTML = h + '<div class="row"><button data-reset="1">Reset to defaults</button></div>';
+}
+
+// The command box (Ctrl K): everything in the panel, reachable from the keyboard.
+{
+  let list = [], shown = [], at = 0, back = null;
+  const toggle = (key, name) => [`Turn ${name} ${S[key] ? 'off' : 'on'}`, () => send({cmd: 'opt', key, value: !S[key]})];
+  const commands = () => [
+    [S.paused ? 'Resume' : 'Pause', () => send({cmd: 'opt', key: 'paused', value: !S.paused})],
+    [dark() ? 'Switch to light theme' : 'Switch to dark theme', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'})],
+    ...(S.displays.length > 1 ? [['All displays', '*'], ...S.displays.map(d => [d.label, d.name])].map(([t, name]) =>
+      [`Show on ${t}`, () => { sel = name; send({cmd: 'show', display: name, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0].id}); }]) : []),
+    ...S.wallpapers.map(w => [`Wallpaper: ${w.title}`, () => send({cmd: 'set', display: sel, id: w.id})]),
+    ...[30, 60, 120, 0].map(f => [`Frame rate: ${f || 'Max'}${f ? ' fps' : ''}`, () => send({cmd: 'opt', key: 'fps', value: f})]),
+    ['Brightness up', () => send({cmd: 'opt', key: 'brightness', value: Math.min(1, +(S.brightness + 0.1).toFixed(2))})],
+    ['Brightness down', () => send({cmd: 'opt', key: 'brightness', value: Math.max(0.1, +(S.brightness - 0.1).toFixed(2))})],
+    toggle('icons', 'desktop icons'), toggle('clock', 'the clock'), toggle('calendar', 'the calendar'), toggle('mouse', 'mouse reaction'),
+    toggle('pauseOnCover', 'pause behind full-screen apps'), toggle('pauseOnBattery', 'pause on battery'), toggle('autostart', 'start with Windows'),
+    ...[[0, 'Off'], [60, '1 hour'], [180, '3 hours'], [1440, '24 hours']].map(([m, t]) => [`Change wallpaper: ${t}`, () => send({cmd: 'opt', key: 'rotate', value: m})]),
+    ['Open the wallpaper folder', () => send({cmd: 'folder'})],
+    ['Add wallpaper files', () => send({cmd: 'add'})],
+    ['Add a desktop shortcut', () => send({cmd: 'desktopShortcut'})],
+    ['Open wallpaper settings', () => section($('settingsBox'))],
+    ['Open more settings', () => section($('settingsBox').nextElementSibling)],
+    ['Quit gitwall', () => send({cmd: 'quit'})],
+  ];
+  const section = d => { d.open = true; d.querySelector('summary').focus(); };
+  const draw = () => {
+    const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = list.filter(([t]) => words.every(w => t.toLowerCase().includes(w)));
+    at = Math.min(at, Math.max(0, shown.length - 1));
+    $('cmds').innerHTML = shown.map(([t], i) => `<li role="option" id="c${i}" aria-selected="${i === at}" data-i="${i}">${esc(t)}</li>`).join('');
+    $('q').setAttribute('aria-activedescendant', shown.length ? 'c' + at : '');
+    const li = $('cmds').children[at];
+    if (li) li.scrollIntoView({block: 'nearest'});
+  };
+  const close = () => { $('palette').hidden = true; if (back) back.focus(); };
+  const run = i => { const f = shown[i]; if (!f) return; close(); f[1](); };
+  const open = () => {
+    if (!S) return;
+    back = document.activeElement; list = commands(); at = 0;
+    $('q').value = '';
+    $('palette').hidden = false;
+    draw(); $('q').focus();
+  };
+  on($('cmdk'), 'click', open);
+  on($('q'), 'input', () => { at = 0; draw(); });
+  on($('cmds'), 'click', e => { const li = e.target.closest('li'); if (li) run(+li.dataset.i); });
+  on($('palette'), 'pointerdown', e => { if (e.target === $('palette')) close(); });
+  on(document, 'keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('palette').hidden ? open() : close(); return; }
+    if ($('palette').hidden) return;
+    const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+    if (step) { e.preventDefault(); at = (at + step + shown.length) % (shown.length || 1); draw(); }
+    else if (e.key === 'Enter') { e.preventDefault(); run(at); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'Tab') { e.preventDefault(); $('q').focus(); }
+  });
 }
 
 function prop(n, el) {
