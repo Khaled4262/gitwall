@@ -6,13 +6,15 @@
   color-scheme:light dark;
   --bg:light-dark(#fafafa,#0f1115);--text:light-dark(#0f1115,#fafafa);--main:light-dark(#0f1115,#fafafa);
   --ink:#2563eb;--on-ink:#fafafa;--accent:#2563eb;
+  /* Spacing: every gap, margin and padding below is one of these. */
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;
   --danger:light-dark(#b3261e,#ff7a70);--danger-ink:light-dark(#b3261e,#d93b30);
 }
 :root[data-theme=dark]{color-scheme:dark}
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box}
 html{background:var(--bg)}
-body{margin:0;padding:12px;font:13px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--text);user-select:none}
+body{margin:0;padding:var(--s3);font:13px/1.4 "Segoe UI",system-ui,sans-serif;color:var(--text);user-select:none}
 main{width:min(100%,368px);margin:0 auto;animation:settle .6s cubic-bezier(.2,1.6,.4,1) both;transition:translate .45s cubic-bezier(.2,1.6,.4,1)}
 main.pull{transition:none}
 @keyframes settle{from{translate:0 24px;opacity:0}}
@@ -20,22 +22,22 @@ main.pull{transition:none}
 /* Plain headers, one style throughout. */
 h1,h2,h3,summary{color:var(--main)}
 h1{font-size:16px;margin:0}
-h3{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:12px 0 0}
+h3{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:var(--s3) 0 0}
 h3:empty{display:none}
 #version{font-size:11px;font-weight:400}
-h2,summary{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:16px 0 6px}
-summary{cursor:pointer;min-height:44px;display:flex;align-items:center;list-style:none;margin:8px 0 0}
+h2,summary{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;margin:var(--s4) 0 var(--s2)}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;list-style:none;margin:var(--s2) 0 0}
 summary::before{content:"+";width:14px}
 details[open]>summary::before{content:"\2212"}
-.panel{background:var(--bg);border:1px solid color-mix(in srgb,var(--main) 35%,transparent);border-radius:10px;padding:4px 12px;margin-bottom:4px}
-.panel>#grid{margin-top:8px}
+.panel{background:var(--bg);border:1px solid color-mix(in srgb,var(--main) 35%,transparent);border-radius:10px;padding:var(--s1) var(--s3);margin-bottom:var(--s2)}
+.panel>#grid{margin-top:var(--s2)}
 
-.top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.tools{display:flex;gap:8px}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:var(--s2)}
+.tools{display:flex;gap:var(--s2)}
+.chips{display:flex;gap:var(--s2);flex-wrap:wrap;margin-top:var(--s3)}
 
 /* Every button: an outline and underglow in the main color, the accent on hover. Targets are 44px. */
-button{min-height:44px;min-width:44px;padding:0 14px;font:inherit;color:var(--main);background:var(--bg);
+button{min-height:44px;min-width:44px;padding:0 var(--s3);font:inherit;color:var(--main);background:var(--bg);
   border:1px solid var(--main);border-radius:8px;box-shadow:0 4px 12px -6px var(--main);cursor:pointer;
   transition:box-shadow .15s,border-color .15s,translate .15s}
 button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
@@ -57,40 +59,40 @@ button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink)
 #bite{transition:r .3s,cx .3s,cy .3s}
 #theme.light #sun{r:8px}
 #theme.light #bite{r:7px;cx:16px;cy:8px}
-.foot{display:flex;gap:8px;margin:16px 0 4px}
+.foot{display:flex;gap:var(--s2);margin:var(--s4) 0 var(--s1)}
 .foot button{flex:1}
 #cmdk{white-space:nowrap}
-kbd{font:inherit;font-size:11px;border:1px solid currentColor;border-radius:4px;padding:1px 5px;margin-left:4px}
+kbd{font:inherit;font-size:11px;border:1px solid currentColor;border-radius:4px;padding:1px var(--s1);margin-left:var(--s1)}
 .danger{color:var(--danger);border-color:var(--danger);box-shadow:0 4px 12px -6px var(--danger)}
 .danger::before{background:color-mix(in srgb,var(--danger-ink) 55%,transparent)}
 @media (hover:hover){.danger:hover{border-color:var(--danger);box-shadow:0 6px 18px -6px var(--danger)}}
 
-.row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:44px}
 label.row{cursor:pointer}
 .row+.row{border-top:1px solid color-mix(in srgb,var(--main) 15%,transparent)}
-.row.stack{flex-direction:column;align-items:stretch;gap:2px;padding:8px 0}
+.row.stack{flex-direction:column;align-items:stretch;gap:var(--s1);padding:var(--s2) 0}
 .row.stack>label b{float:right;font-weight:600}
-.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s2)}
 .seg.three{grid-template-columns:repeat(3,1fr)}
-.seg button{padding:0 4px}
-.links{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.seg button{padding:0 var(--s1)}
+.links{display:flex;gap:var(--s2);flex-wrap:wrap;margin:var(--s2) 0}
 .links button{flex:1}
-#grantsBox:not([hidden]){padding-bottom:4px;border-bottom:1px solid color-mix(in srgb,var(--main) 15%,transparent)}
+#grantsBox:not([hidden]){border-bottom:1px solid color-mix(in srgb,var(--main) 15%,transparent)}
 
-#grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:248px;overflow:auto;padding:2px}
+#grid{display:grid;grid-template-columns:1fr 1fr;gap:var(--s2);max-height:248px;overflow:auto;padding:var(--s1)}
 .card{display:flex;flex-direction:column;padding:0;overflow:hidden;color:var(--text);text-align:left}
 .card[aria-pressed=true]{background:var(--bg);color:var(--text);border:2px solid var(--ink)}
 .card img,.card video,.card .img{aspect-ratio:16/9;width:100%;display:block;object-fit:cover}
 .card .img{display:flex;align-items:center;justify-content:center;color:var(--main);font-size:11px;text-transform:uppercase}
-.card .t{padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
+.card .t{padding:var(--s2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
 .card.add{align-items:center;justify-content:center;min-height:100px;color:var(--main);border-style:dashed}
 .card.add b{font-size:22px;font-weight:400}
 
 input{font:inherit;color:var(--text);accent-color:var(--ink)}
 select,input[type=text]{width:100%;min-height:44px;background:var(--bg);color:var(--text);
-  border:1px solid var(--main);border-radius:8px;padding:0 10px;font:inherit}
-label.p{display:block;margin:10px 0 0;color:var(--main)}
-.note{margin:0 0 10px}
+  border:1px solid var(--main);border-radius:8px;padding:0 var(--s3);font:inherit}
+label.p{display:block;margin:var(--s3) 0 0;color:var(--main)}
+.note{margin:0 0 var(--s3)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
 /* Sliders: a track that fills as the dot is dragged. The dot is 24 px in a 44 px tall hit area. */
@@ -127,15 +129,15 @@ input[type=color]{width:56px;height:44px;padding:2px;background:var(--bg);border
 .hold.holding::before{transform:none;transition:transform .8s linear}
 
 /* The command palette (Ctrl K). */
-#palette{position:fixed;inset:0;display:flex;justify-content:center;align-items:flex-start;padding:12px;
+#palette{position:fixed;inset:0;display:flex;justify-content:center;align-items:flex-start;padding:var(--s3);
   background:color-mix(in srgb,var(--bg) 75%,transparent)}
 #palette[hidden]{display:none}
-#box{width:min(100%,368px);background:var(--bg);border:1px solid var(--main);border-radius:10px;padding:8px;
+#box{width:min(100%,368px);background:var(--bg);border:1px solid var(--main);border-radius:10px;padding:var(--s2);
   box-shadow:0 12px 32px -12px var(--main)}
-#cmds{list-style:none;margin:8px 0 0;padding:0;max-height:min(55vh,360px);overflow:auto}
-#cmds li{min-height:44px;display:flex;align-items:center;padding:0 10px;border-radius:8px;cursor:pointer}
+#cmds{list-style:none;margin:var(--s2) 0 0;padding:0;max-height:min(55vh,360px);overflow:auto}
+#cmds li{min-height:44px;display:flex;align-items:center;padding:0 var(--s3);border-radius:8px;cursor:pointer}
 #cmds li[aria-selected=true]{background:var(--ink);color:var(--on-ink)}
-.hint{margin:8px 4px 2px;font-size:11px;color:var(--main)}
+.hint{margin:var(--s2) var(--s1) var(--s1);font-size:11px;color:var(--main)}
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
