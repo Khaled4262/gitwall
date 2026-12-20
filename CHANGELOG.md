@@ -7,6 +7,7 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 ### Added
 
 - **Privacy and terms** in **More** shows the privacy policy, the new terms of use (`TERMS.md`), the MIT license and the licenses of gitwall's dependencies. They are built into the exe, so they open offline. `scripts\licenses.ps1` rebuilds the dependency list.
+- A short tour the first time gitwall starts, in the same style as the control panel. It is shown once and remembered in `gitwall-settings.json`.
 
 ### Changed
 

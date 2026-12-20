@@ -24,6 +24,7 @@ Requires the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 include. T
 ![The control panel in its dark theme](docs/screenshots/panel-dark.png)
 *Figure: the control panel, with the wallpaper list, display buttons and settings.*
 
+- The first time you start gitwall, a short tour of the panel appears once.
 - **All displays** shows a wallpaper on every monitor. **Display 1**, **Display 2** and so on show it on that display alone.
 - Drop files on the panel, or click **Add files**, to add your own: `.wgsl`, `scene.json`, web pages, videos, pictures, `.url` shortcuts and Lively Wallpaper `.zip` files.
 - **Ctrl K** opens a command box that runs everything in the panel from the keyboard.

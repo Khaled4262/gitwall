@@ -14,6 +14,7 @@ const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: '
 for (const el of document.querySelectorAll('.opt')) on(el, 'change', () => send({cmd: 'opt', key: el.id, value: el.checked}));
 on($('legal'), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'legal', doc: b.dataset.doc}); });
 on($('docClose'), 'click', () => { $('doc').hidden = true; });
+on($('tourDone'), 'click', () => send({cmd: 'opt', key: 'tourSeen', value: true}));
 on($('paused'), 'click', () => send({cmd: 'opt', key: 'paused', value: !S.paused}));
 on($('theme'), 'click', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'}));
 on($('brightness'), 'input', e => { dial(e.target); send({cmd: 'opt', key: 'brightness', value: +e.target.value}); });
@@ -165,6 +166,8 @@ function showDoc(title, text) {
 function render(state) {
   S = state;
   document.documentElement.dataset.theme = S.theme;
+  if ($('tour').hidden && !S.tourSeen) { $('tour').hidden = false; $('tourDone').focus(); }
+  else if (S.tourSeen) $('tour').hidden = true;
   // The display the wallpaper is on: all, or the one that has it alone. Otherwise the last pick.
   const lit = S.displays.filter(d => d.wallpaper);
   if (lit.length === S.displays.length && new Set(lit.map(d => d.wallpaper)).size === 1) sel = '*';
