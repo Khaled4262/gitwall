@@ -899,7 +899,7 @@ impl App {
             "paused": c.paused, "pauseOnCover": c.pause_on_cover, "pauseOnBattery": c.pause_on_battery,
             "autostart": system::autostart(), "fps": c.fps, "brightness": c.brightness,
             "icons": c.icons, "clock": c.clock, "calendar": c.calendar, "mouse": c.mouse, "rotate": c.rotate,
-            "theme": c.theme,
+            "theme": c.theme, "tourSeen": c.tour_seen,
             "permissions": self.permissions(),
         });
         let _ = panel.evaluate_script(&format!("render({state})"));
@@ -1007,6 +1007,7 @@ impl App {
                 self.cfg.save();
                 self.restart(&id);
             }
+            "legal" => return self.show_legal(&text("doc")),
             "add" => return self.add_files(),
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
@@ -1107,6 +1108,20 @@ impl App {
         self.push_state();
     }
 
+    /// Show a document built into the exe in the control panel, which works with no internet.
+    fn show_legal(&self, doc: &str) {
+        let (title, text) = match doc {
+            "privacy" => ("Privacy", include_str!("../../../PRIVACY.md")),
+            "terms" => ("Terms of use", include_str!("../../../TERMS.md")),
+            "license" => ("MIT license", include_str!("../../../LICENSE")),
+            "third-party" => ("Third-party licenses", include_str!("../../../THIRD-PARTY-LICENSES.txt")),
+            _ => return,
+        };
+        if let Some((_, panel)) = &self.panel {
+            let _ = panel.evaluate_script(&format!("showDoc({}, {})", json!(title), json!(text)));
+        }
+    }
+
     /// Read the library again, for wallpapers added or changed since.
     fn rescan(&mut self) {
         (self.lib, self.skipped) = library::scan();
@@ -1140,6 +1155,7 @@ impl App {
                     d.show_icons(on);
                 }
             }
+            "tourSeen" => c.tour_seen = on,
             "mouse" => {
                 c.mouse = on;
                 input::enable(on);

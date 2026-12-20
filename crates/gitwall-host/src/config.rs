@@ -32,6 +32,8 @@ pub struct Config {
     pub rotate: u32,
     /// The control panel's colors: `auto` follows Windows, or `dark` or `light`.
     pub theme: String,
+    /// Whether the first-run tour has been shown.
+    pub tour_seen: bool,
     /// Wallpaper id -> the live data the user let it have (see `consent`).
     pub grants: HashMap<String, Grant>,
     /// Why the saved settings couldn't be used, if they couldn't (see `load`).
@@ -55,6 +57,7 @@ impl Default for Config {
             mouse: true,
             rotate: 0,
             theme: "auto".into(),
+            tour_seen: false,
             grants: HashMap::new(),
             unreadable: None,
         }

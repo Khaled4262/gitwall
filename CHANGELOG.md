@@ -4,6 +4,11 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Privacy and terms** in **More** shows the privacy policy, the new terms of use (`TERMS.md`), the MIT license and the licenses of gitwall's dependencies. They are built into the exe, so they open offline. `scripts\licenses.ps1` rebuilds the dependency list.
+- A short tour the first time gitwall starts, in the same style as the control panel. It is shown once and remembered in `gitwall-settings.json`.
+
 ### Changed
 
 - Inside the Machine has a cinematic finish: lit from the top left with soft shadows and brushed metal, light from the RGB parts spilling onto the board, haze from the key light, glow around what shines, soft focus toward the edges, a slow camera drift, drifting dust, a warm and cool grade, a vignette and film grain. **Cinematic finish** in its settings turns the glow, focus and grain off.

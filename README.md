@@ -24,6 +24,7 @@ Requires the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 include. T
 ![The control panel in its dark theme](docs/screenshots/panel-dark.png)
 *Figure: the control panel, with the wallpaper list, display buttons and settings.*
 
+- The first time you start gitwall, a short tour of the panel appears once.
 - **All displays** shows a wallpaper on every monitor. **Display 1**, **Display 2** and so on show it on that display alone.
 - Drop files on the panel, or click **Add files**, to add your own: `.wgsl`, `scene.json`, web pages, videos, pictures, `.url` shortcuts and Lively Wallpaper `.zip` files.
 - **Ctrl K** opens a command box that runs everything in the panel from the keyboard.
@@ -121,8 +122,8 @@ CI runs the first four plus a dependency check. [TESTING.md](TESTING.md) lists t
 
 ## Contributing
 
-Work on a branch, keep commits small, and open a pull request against `main`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. See also [PRIVACY.md](PRIVACY.md) and [CHANGELOG.md](CHANGELOG.md).
+Work on a branch, keep commits small, and open a pull request against `main`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. See also [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md), [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) (rebuild it with `scripts\licenses.ps1` after changing a dependency) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The panel's **More > Privacy and terms** shows the privacy policy, terms, this license and the dependencies' licenses from inside the exe, with no internet.
