@@ -493,6 +493,10 @@ function finish(dt) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.globalAlpha = 1; ctx.drawImage(p.soft, 0, 0, W, H);
   ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5; ctx.drawImage(p.glow, 0, 0, W, H);
+  // haze from the key light at the top left, falling off across the board
+  const haze = ctx.createRadialGradient(W * 0.1, -H * 0.1, 0, W * 0.1, -H * 0.1, W * 0.8);
+  haze.addColorStop(0, 'rgba(255,225,180,.16)'); haze.addColorStop(1, 'rgba(255,225,180,0)');
+  ctx.globalAlpha = 1; ctx.fillStyle = haze; ctx.fillRect(0, 0, W, H);
   // a slow glint of light sweeping across the metal
   const t = (time % 16) / 16, sx = (t * 1.6 - 0.3) * W, band = W * 0.12;
   const sweep = ctx.createLinearGradient(sx - band, 0, sx + band, H * 0.35);
