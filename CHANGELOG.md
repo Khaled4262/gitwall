@@ -4,6 +4,12 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- Inside the Machine has a cinematic finish: lit from the top left with soft shadows and brushed metal, light from the RGB parts spilling onto the board, haze from the key light, glow around what shines, soft focus toward the edges, a slow camera drift, drifting dust, a warm and cool grade, a vignette and film grain. **Cinematic finish** in its settings turns the glow, focus and grain off.
+- A Koi Pond lily pad flips back once its message has had time to be read, and clicking it flips it back at once. The message follows the pad.
+- The panel's spacing follows one scale of 4, 8, 12 and 16 px.
+
 ## [0.1.1] - 2026-12-18
 
 ### Added

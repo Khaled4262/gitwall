@@ -2,7 +2,7 @@
 'use strict';
 
 // ---------- Settings (gitwall / Lively properties) ----------
-const S = { rgb: true, rainbow: true, hue: 186, labels: true };
+const S = { rgb: true, rainbow: true, hue: 186, labels: true, cinema: true };
 
 const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
 const tip = document.getElementById('tip');
@@ -103,11 +103,37 @@ function pointAt(t, d) {
 const board = document.createElement('canvas');
 
 function rect(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+// Metal lit from the top left: a dull base with a bright, narrow highlight where the light glances off.
 function metal(c, x, y, w, h, light = 1) {
   const g = c.createLinearGradient(x, y, x + w, y + h);
-  g.addColorStop(0, `hsl(210,6%,${58 * light}%)`); g.addColorStop(0.35, `hsl(210,8%,${82 * light}%)`);
-  g.addColorStop(0.6, `hsl(210,6%,${55 * light}%)`); g.addColorStop(1, `hsl(210,8%,${72 * light}%)`);
+  g.addColorStop(0, `hsl(210,6%,${58 * light}%)`); g.addColorStop(0.3, `hsl(210,8%,${80 * light}%)`);
+  g.addColorStop(0.4, `hsl(210,10%,${97 * light}%)`); g.addColorStop(0.5, `hsl(210,7%,${66 * light}%)`);
+  g.addColorStop(0.7, `hsl(210,6%,${50 * light}%)`); g.addColorStop(1, `hsl(210,8%,${68 * light}%)`);
   return g;
+}
+// A soft shadow under a raised part, thrown away from the light at the top left. Shadow offsets
+// and blur are in canvas pixels, so they are scaled by hand.
+function drop(c, x, y, w, h, r, depth = 10) {
+  const k = scale * DPR;
+  c.save();
+  c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = depth * 2.2 * k; c.shadowOffsetX = depth * 0.7 * k; c.shadowOffsetY = depth * k;
+  c.fillStyle = '#000'; rect(c, x, y, w, h, r); c.fill();
+  c.restore();
+}
+// Fine lines along brushed metal.
+function brushed(c, x, y, w, h, r) {
+  c.save(); rect(c, x, y, w, h, r); c.clip();
+  c.strokeStyle = 'rgba(255,255,255,.05)'; c.lineWidth = 0.6; c.beginPath();
+  for (let yy = y + 1; yy < y + h; yy += 2.2) { c.moveTo(x, yy); c.lineTo(x + w, yy + rr(-0.4, 0.4)); }
+  c.stroke(); c.restore();
+}
+// Random grey grain, tiled for the circuit board's texture and the film grain.
+const grain = document.createElement('canvas');
+grain.width = grain.height = 192;
+{
+  const g = grain.getContext('2d'), img = g.createImageData(192, 192);
+  for (let i = 0; i < img.data.length; i += 4) { img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.random() * 255; img.data[i + 3] = 255; }
+  g.putImageData(img, 0, 0);
 }
 function text(c, s, x, y, size = 12, color = 'rgba(225,235,230,.55)', align = 'left') {
   c.font = `${size}px Consolas, "Cascadia Mono", monospace`; c.fillStyle = color; c.textAlign = align; c.fillText(s, x, y);
@@ -128,8 +154,9 @@ function capacitor(c, x, y, r) {
   c.beginPath(); c.moveTo(x - r * 0.5, y); c.lineTo(x + r * 0.5, y); c.moveTo(x, y - r * 0.5); c.lineTo(x, y + r * 0.5); c.stroke();
 }
 function heatsink(c, x, y, w, h, vertical) {
-  c.fillStyle = 'rgba(0,0,0,.5)'; rect(c, x + 4, y + 6, w, h, 6); c.fill();
+  drop(c, x, y, w, h, 6, 7);
   c.fillStyle = metal(c, x, y, w, h, 0.62); rect(c, x, y, w, h, 6); c.fill();
+  brushed(c, x, y, w, h, 6);
   c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 2;
   c.beginPath();
   if (vertical) for (let yy = y + 8; yy < y + h - 4; yy += 9) { c.moveTo(x + 6, yy); c.lineTo(x + w - 6, yy); }
@@ -148,6 +175,11 @@ function drawBoard() {
   const g = c.createRadialGradient(BW * 0.45, BH * 0.45, 100, BW * 0.5, BH * 0.5, BW * 0.75);
   g.addColorStop(0, '#0f2a1f'); g.addColorStop(1, '#06140e');
   c.fillStyle = g; c.fillRect(0, 0, BW, BH);
+  // glossy solder mask: fine texture, and a sheen from the light at the top left
+  c.save(); c.globalAlpha = 0.05; c.globalCompositeOperation = 'overlay'; c.fillStyle = c.createPattern(grain, 'repeat'); c.fillRect(0, 0, BW, BH); c.restore();
+  const sheen = c.createLinearGradient(0, 0, BW, BH);
+  sheen.addColorStop(0, 'rgba(190,255,225,.10)'); sheen.addColorStop(0.4, 'rgba(190,255,225,0)'); sheen.addColorStop(1, 'rgba(0,0,0,.22)');
+  c.fillStyle = sheen; c.fillRect(0, 0, BW, BH);
   c.fillStyle = 'rgba(120,255,190,.035)';
   for (let x = 0; x < BW; x += 12) for (let y = 0; y < BH; y += 12) c.fillRect(x, y, 1, 1);
   // faint background routing
@@ -168,6 +200,8 @@ function drawBoard() {
   for (const t of traces) {
     c.strokeStyle = 'rgba(190,150,80,.35)'; c.lineWidth = 2;
     c.beginPath(); t.pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+    // a bright edge on the side facing the light makes the copper look raised
+    c.save(); c.translate(-0.8, -0.8); c.strokeStyle = 'rgba(255,225,160,.3)'; c.lineWidth = 0.9; c.stroke(); c.restore();
   }
   // mounting holes
   for (const [x, y] of [[90, 80], [1180, 80], [90, 690], [1180, 690], [1580, 80], [1580, 1000]]) {
@@ -177,8 +211,9 @@ function drawBoard() {
 
   // rear I/O shroud
   const io = part('io');
-  c.fillStyle = 'rgba(0,0,0,.5)'; rect(c, io.x + 6, io.y + 8, io.w, io.h, 10); c.fill();
+  drop(c, io.x, io.y, io.w, io.h, 10, 9);
   c.fillStyle = metal(c, io.x, io.y, io.w, io.h, 0.38); rect(c, io.x, io.y, io.w, io.h, 10); c.fill();
+  brushed(c, io.x, io.y, io.w, io.h, 10);
   c.strokeStyle = 'rgba(255,255,255,.1)'; c.stroke();
   for (let i = 0; i < 9; i++) { c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 3; c.beginPath(); c.moveTo(io.x + 30, io.y + 60 + i * 34); c.lineTo(io.x + io.w - 30, io.y + 30 + i * 34); c.stroke(); }
   text(c, 'gitwall', io.x + io.w / 2, io.y + io.h - 24, 18, 'rgba(255,255,255,.35)', 'center');
@@ -194,8 +229,9 @@ function drawBoard() {
   c.fillStyle = '#1a1c1f'; rect(c, cp.x - 22, cp.y - 22, cp.w + 44, cp.h + 44, 8); c.fill();
   c.strokeStyle = 'rgba(200,205,210,.35)'; c.lineWidth = 3; rect(c, cp.x - 22, cp.y - 22, cp.w + 44, cp.h + 44, 8); c.stroke();
   c.fillStyle = '#1b5e3a'; rect(c, cp.x - 8, cp.y - 8, cp.w + 16, cp.h + 16, 4); c.fill();
-  c.fillStyle = 'rgba(0,0,0,.5)'; rect(c, cp.x + 5, cp.y + 7, cp.w, cp.h, 14); c.fill();
-  c.fillStyle = metal(c, cp.x, cp.y, cp.w, cp.h, 1.02); rect(c, cp.x, cp.y, cp.w, cp.h, 14); c.fill();
+  drop(c, cp.x, cp.y, cp.w, cp.h, 14, 8);
+  c.fillStyle = metal(c, cp.x, cp.y, cp.w, cp.h, 0.8); rect(c, cp.x, cp.y, cp.w, cp.h, 14); c.fill();
+  brushed(c, cp.x, cp.y, cp.w, cp.h, 14);
   c.strokeStyle = 'rgba(255,255,255,.4)'; c.lineWidth = 1.5; c.stroke();
   text(c, 'GW-9990X', cp.x + 24, cp.y + 46, 20, 'rgba(40,45,50,.75)');
   text(c, '24-CORE  6.0 GHz', cp.x + 24, cp.y + 70, 12, 'rgba(40,45,50,.6)');
@@ -230,7 +266,7 @@ function drawBoard() {
 
   // M.2 SSD
   const sd = part('ssd');
-  c.fillStyle = 'rgba(0,0,0,.5)'; rect(c, sd.x + 4, sd.y + 5, sd.w, sd.h, 4); c.fill();
+  drop(c, sd.x, sd.y, sd.w, sd.h, 4, 5);
   c.fillStyle = '#123828'; rect(c, sd.x, sd.y, sd.w, sd.h, 4); c.fill();
   chip(c, sd.x + 30, sd.y + 12, 90, 46, 'NAND');
   chip(c, sd.x + 140, sd.y + 12, 90, 46, 'NAND');
@@ -264,7 +300,7 @@ function drawBoard() {
 
   // GPU: shroud, backplate edge, PCIe fingers
   const gp = part('gpu');
-  c.fillStyle = 'rgba(0,0,0,.55)'; rect(c, gp.x + 8, gp.y + 12, gp.w, gp.h, 18); c.fill();
+  drop(c, gp.x, gp.y, gp.w, gp.h, 18, 18);
   const sg = c.createLinearGradient(0, gp.y, 0, gp.y + gp.h);
   sg.addColorStop(0, '#30343b'); sg.addColorStop(0.5, '#1d2025'); sg.addColorStop(1, '#2a2e34');
   c.fillStyle = sg; rect(c, gp.x, gp.y, gp.w, gp.h, 18); c.fill();
@@ -295,7 +331,7 @@ function drawBoard() {
   // case fan frames
   for (const id of ['fan', 'fan2']) {
     const p = part(id);
-    c.fillStyle = 'rgba(0,0,0,.5)'; rect(c, p.x + 6, p.y + 8, p.w, p.h, 20); c.fill();
+    drop(c, p.x, p.y, p.w, p.h, 20, 10);
     c.fillStyle = '#1b1d20'; rect(c, p.x, p.y, p.w, p.h, 20); c.fill();
     c.fillStyle = '#9aa0a6'; for (const [dx, dy] of [[18, 18], [p.w - 18, 18], [18, p.h - 18], [p.w - 18, p.h - 18]]) { c.beginPath(); c.arc(p.x + dx, p.y + dy, 6, 0, TAU); c.fill(); }
   }
@@ -349,12 +385,14 @@ function readouts() {
   if (!live) return;
   const cp = part('cpu'), ram = part('ram'), gp = part('gpu'), io = part('io');
   ctx.save();
-  ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 12; ctx.fillStyle = '#bff8ff';
   ctx.textAlign = 'center';
+  // on the bright heat spreader the CPU's figure is dark ink with a cyan edge
+  ctx.shadowColor = 'rgba(78,242,255,.8)'; ctx.shadowBlur = 8; ctx.fillStyle = '#062a35';
   ctx.font = '600 54px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(pct(live.CurrentCpu), cp.x + cp.w / 2, cp.y + cp.h / 2 + 18);
   ctx.font = '13px Consolas, "Cascadia Mono", monospace';
   ctx.fillText('CPU', cp.x + cp.w / 2, cp.y + cp.h / 2 - 34);
+  ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 12; ctx.fillStyle = '#bff8ff';
   ctx.fillText(`${gb(live.TotalRam - live.CurrentRamAvail)} / ${gb(live.TotalRam)} GB`, ram.x + 85, ram.y - 44);
   ctx.fillText(`↓ ${rate(live.CurrentNetDown)}`, io.x + io.w / 2, io.y + io.h - 64);
   ctx.fillText(`↑ ${rate(live.CurrentNetUp)}`, io.x + io.w / 2, io.y + io.h - 46);
@@ -404,6 +442,85 @@ function drawFan(f, time) {
   }
 }
 
+// ---------- Cinematic finish ----------
+// Drawn over the board each frame: a slow camera drift, glow around what shines, soft focus toward
+// the edges, a warm and cool grade, a vignette, drifting dust and film grain. Glow and focus come
+// from a small copy of the frame, so they cost little.
+const post = {
+  small: document.createElement('canvas'), soft: document.createElement('canvas'), glow: document.createElement('canvas'),
+  mask: document.createElement('canvas'), grade: document.createElement('canvas'), sw: 0, sh: 0,
+};
+const bokeh = document.createElement('canvas');
+bokeh.width = bokeh.height = 64;
+{
+  const g = bokeh.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,240,215,.55)'); r.addColorStop(0.8, 'rgba(255,240,215,.7)'); r.addColorStop(1, 'rgba(255,240,215,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+}
+const motes = Array.from({ length: 34 }, () => ({
+  x: Math.random(), y: Math.random(), r: 3 + Math.random() ** 2 * 16, vx: (Math.random() - 0.3) * 0.006, vy: -0.002 - Math.random() * 0.006,
+  a: 0.03 + Math.random() * 0.08, tw: Math.random() * TAU,
+}));
+let cam = { x: 0, y: 0 };
+
+function sizePost() {
+  const p = post;
+  p.sw = Math.min(480, Math.ceil(W / 4)); p.sh = Math.max(1, Math.round(p.sw * H / W));
+  for (const c of [p.small, p.soft, p.glow, p.mask, p.grade]) { c.width = p.sw; c.height = p.sh; }
+  const cx = p.sw / 2, cy = p.sh / 2, far = Math.hypot(cx, cy);
+  // Soft focus grows from nothing at the centre to full at the corners.
+  let g = p.mask.getContext('2d'), r = g.createRadialGradient(cx, cy, far * 0.35, cx, cy, far);
+  r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,.95)');
+  g.fillStyle = r; g.fillRect(0, 0, p.sw, p.sh);
+  // Vignette, darkest in the bottom right, away from the light.
+  g = p.grade.getContext('2d');
+  r = g.createRadialGradient(cx * 0.9, cy * 0.85, far * 0.3, cx, cy, far * 1.05);
+  r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(0.65, 'rgba(0,0,0,.28)'); r.addColorStop(1, 'rgba(0,0,0,.78)');
+  g.fillStyle = r; g.fillRect(0, 0, p.sw, p.sh);
+}
+
+function finish(dt) {
+  const p = post, sc = p.small.getContext('2d'), so = p.soft.getContext('2d'), gl = p.glow.getContext('2d');
+  sc.drawImage(canvas, 0, 0, p.sw, p.sh);
+  // glow: only what is bright, blurred, added back
+  gl.clearRect(0, 0, p.sw, p.sh);
+  gl.filter = 'blur(3px) brightness(0.55) contrast(2.8)'; gl.drawImage(p.small, 0, 0); gl.filter = 'none';
+  // soft focus: a blurred copy that shows only toward the edges
+  so.globalCompositeOperation = 'source-over'; so.clearRect(0, 0, p.sw, p.sh);
+  so.filter = 'blur(1.4px)'; so.drawImage(p.small, 0, 0); so.filter = 'none';
+  so.globalCompositeOperation = 'destination-in'; so.drawImage(p.mask, 0, 0); // the mask is clear at the centre, so only the edges stay
+  so.globalCompositeOperation = 'source-over';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalAlpha = 1; ctx.drawImage(p.soft, 0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5; ctx.drawImage(p.glow, 0, 0, W, H);
+  // haze from the key light at the top left, falling off across the board
+  const haze = ctx.createRadialGradient(W * 0.1, -H * 0.1, 0, W * 0.1, -H * 0.1, W * 0.8);
+  haze.addColorStop(0, 'rgba(255,225,180,.16)'); haze.addColorStop(1, 'rgba(255,225,180,0)');
+  ctx.globalAlpha = 1; ctx.fillStyle = haze; ctx.fillRect(0, 0, W, H);
+  // a slow glint of light sweeping across the metal
+  const t = (time % 16) / 16, sx = (t * 1.6 - 0.3) * W, band = W * 0.12;
+  const sweep = ctx.createLinearGradient(sx - band, 0, sx + band, H * 0.35);
+  sweep.addColorStop(0, 'rgba(255,240,220,0)'); sweep.addColorStop(0.5, 'rgba(255,240,220,.07)'); sweep.addColorStop(1, 'rgba(255,240,220,0)');
+  ctx.globalAlpha = 1; ctx.fillStyle = sweep; ctx.fillRect(0, 0, W, H);
+  // dust and out-of-focus specks drifting through the light
+  for (const m of motes) {
+    m.x = (m.x + m.vx * dt + 1) % 1; m.y = (m.y + m.vy * dt + 1) % 1;
+    ctx.globalAlpha = m.a * (0.6 + 0.4 * Math.sin(time * 0.7 + m.tw)) * (1.25 - m.y * 0.6);
+    const d = m.r * Math.max(W, H) / 1000;
+    ctx.drawImage(bokeh, m.x * W - d, m.y * H - d, d * 2, d * 2);
+  }
+  // grade: warm light from the top left, cool shadows to the bottom right, then the vignette
+  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.55;
+  const tint = ctx.createLinearGradient(0, 0, W, H);
+  tint.addColorStop(0, 'rgba(255,170,90,.9)'); tint.addColorStop(0.5, 'rgba(120,150,170,.2)'); tint.addColorStop(1, 'rgba(30,120,170,.9)');
+  ctx.fillStyle = tint; ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.drawImage(p.grade, 0, 0, W, H);
+  // film grain
+  const gx = Math.floor(Math.random() * 192), gy = Math.floor(Math.random() * 192);
+  ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.045; ctx.translate(-gx, -gy);
+  ctx.fillStyle = ctx.createPattern(grain, 'repeat'); ctx.fillRect(gx, gy, W, H); ctx.restore();
+}
+
 let hover = null, last = performance.now(), time = 0;
 const spawnAcc = Object.fromEntries(KINDS.map(k => [k, 0]));
 function frame(now) {
@@ -414,8 +531,10 @@ function frame(now) {
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#06120d'; ctx.fillRect(0, 0, W, H);
-  ctx.drawImage(board, ox, oy, BW * scale, BH * scale);
-  ctx.setTransform(scale * DPR, 0, 0, scale * DPR, ox * DPR, oy * DPR);
+  // The camera drifts a few pixels, so the board is drawn a little larger than it needs to be.
+  cam = S.cinema ? { x: Math.sin(time * 0.11) * W * 0.008, y: Math.cos(time * 0.083) * H * 0.008 } : { x: 0, y: 0 };
+  ctx.drawImage(board, ox + cam.x, oy + cam.y, BW * scale, BH * scale);
+  ctx.setTransform(scale * DPR, 0, 0, scale * DPR, (ox + cam.x) * DPR, (oy + cam.y) * DPR);
 
   // CPU warmth: a slow glow under the heat spreader edges
   if (!live) { // idle demo: a slow, made-up load
@@ -426,7 +545,7 @@ function frame(now) {
   const cp = part('cpu'), load = level.cpu;
   ctx.globalCompositeOperation = 'lighter';
   const hg = ctx.createRadialGradient(cp.x + cp.w / 2, cp.y + cp.h / 2, cp.w * 0.45, cp.x + cp.w / 2, cp.y + cp.h / 2, cp.w * 0.85);
-  hg.addColorStop(0, `rgba(255,120,40,${0.12 + load * 0.18})`); hg.addColorStop(1, 'rgba(255,120,40,0)');
+  hg.addColorStop(0, `rgba(255,120,40,${0.05 + load * 0.14})`); hg.addColorStop(1, 'rgba(255,120,40,0)');
   ctx.fillStyle = hg; ctx.fillRect(cp.x - cp.w * 0.4, cp.y - cp.h * 0.4, cp.w * 1.8, cp.h * 1.8);
 
   // data pulses
@@ -456,11 +575,20 @@ function frame(now) {
       ctx.fillStyle = rgbColor(i * 30, time); ctx.globalAlpha = 0.85;
       ctx.fillRect(ram.x + i * 48 + 2, ram.y + 2, 26, 22);
       ctx.globalAlpha = 0.25; ctx.fillRect(ram.x + i * 48 - 6, ram.y - 6, 42, 38);
+      // the light spills onto the board around the sticks
+      const sp = ctx.createRadialGradient(ram.x + i * 48 + 15, ram.y + 40, 4, ram.x + i * 48 + 15, ram.y + 40, 150);
+      sp.addColorStop(0, rgbColor(i * 30, time, 55).replace('hsl', 'hsla').replace(')', ',.22)')); sp.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = sp; ctx.fillRect(ram.x + i * 48 - 135, ram.y - 110, 300, 300);
     }
     const gp = part('gpu');
     for (let i = 0; i < 20; i++) {
       ctx.fillStyle = rgbColor(i * 12, time); ctx.globalAlpha = 0.8;
       ctx.fillRect(gp.x + 30 + i * 62, gp.y + gp.h - 12, 56, 5);
+    }
+    for (let i = 0; i < 7; i++) {
+      const sx = gp.x + 110 + i * 190, sp = ctx.createRadialGradient(sx, gp.y + gp.h + 6, 4, sx, gp.y + gp.h + 6, 130);
+      sp.addColorStop(0, rgbColor(i * 50, time, 55).replace('hsl', 'hsla').replace(')', ',.2)')); sp.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 1; ctx.fillStyle = sp; ctx.fillRect(sx - 130, gp.y + gp.h - 120, 260, 260);
     }
     ctx.globalAlpha = 1;
   }
@@ -470,8 +598,11 @@ function frame(now) {
   for (const f of FANS) { f.a += dt * f.speed * 9 * (0.3 + 1.4 * level[f.kind]); drawFan(f, time); }
 
   readouts();
+  ctx.globalAlpha = 1;
+  if (S.cinema) finish(dt);
 
   // highlight the part under the mouse
+  ctx.setTransform(scale * DPR, 0, 0, scale * DPR, (ox + cam.x) * DPR, (oy + cam.y) * DPR);
   if (hover && S.labels) {
     ctx.strokeStyle = 'rgba(78,242,255,.9)'; ctx.lineWidth = 2; ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 16;
     ctx.beginPath(); ctx.roundRect(hover.x - 8, hover.y - 8, hover.w + 16, hover.h + 16, 10); ctx.stroke();
@@ -481,7 +612,7 @@ function frame(now) {
 
 // ---------- Mouse: hover a part for its name, click to send a burst of data ----------
 function partAt(e) {
-  const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale;
+  const x = (e.clientX - ox - cam.x) / scale, y = (e.clientY - oy - cam.y) / scale;
   return PARTS.find(p => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) || null;
 }
 window.addEventListener('pointermove', e => {
@@ -494,7 +625,7 @@ window.addEventListener('pointermove', e => {
   } else tip.style.opacity = 0;
 });
 window.addEventListener('pointerdown', e => {
-  const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale;
+  const x = (e.clientX - ox - cam.x) / scale, y = (e.clientY - oy - cam.y) / scale;
   const near = traces.filter(t => t.pts.some(([px, py]) => Math.hypot(px - x, py - y) < 260));
   for (const t of near.length ? near : traces) if (rnd() < 0.6) spawnPulse(t, true);
 });
@@ -506,8 +637,8 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(W, H, 1));
   if (!W || !H) return;
   canvas.width = Math.ceil(W * DPR); canvas.height = Math.ceil(H * DPR);
-  scale = Math.max(W / BW, H / BH); ox = (W - BW * scale) / 2; oy = (H - BH * scale) / 2;
-  drawBoard();
+  scale = Math.max(W / BW, H / BH) * 1.04; ox = (W - BW * scale) / 2; oy = (H - BH * scale) / 2;
+  drawBoard(); sizePost();
 }
 
 // The hue, in degrees, of a color such as "#4ef2ff".
@@ -524,6 +655,7 @@ window.livelyPropertyListener = (name, val) => {
     case 'rgb': S.rgb = !!val; break;
     case 'rainbow': S.rainbow = !!val; break;
     case 'rgbColor': S.hue = hueOf(val); break;
+    case 'cinema': S.cinema = !!val; break;
     case 'labels': S.labels = !!val; if (!val) tip.style.opacity = 0; break;
   }
 };
