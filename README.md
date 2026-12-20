@@ -121,8 +121,8 @@ CI runs the first four plus a dependency check. [TESTING.md](TESTING.md) lists t
 
 ## Contributing
 
-Work on a branch, keep commits small, and open a pull request against `main`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. See also [PRIVACY.md](PRIVACY.md) and [CHANGELOG.md](CHANGELOG.md).
+Work on a branch, keep commits small, and open a pull request against `main`. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. Report security problems privately, as [SECURITY.md](SECURITY.md) describes. See also [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md), [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) (rebuild it with `scripts\licenses.ps1` after changing a dependency) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The panel's **More > Privacy and terms** shows the privacy policy, terms, this license and the dependencies' licenses from inside the exe, with no internet.

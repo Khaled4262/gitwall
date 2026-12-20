@@ -1007,6 +1007,7 @@ impl App {
                 self.cfg.save();
                 self.restart(&id);
             }
+            "legal" => return self.show_legal(&text("doc")),
             "add" => return self.add_files(),
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
@@ -1105,6 +1106,20 @@ impl App {
             self.tell(&problems.join("\n\n"));
         }
         self.push_state();
+    }
+
+    /// Show a document built into the exe in the control panel, which works with no internet.
+    fn show_legal(&self, doc: &str) {
+        let (title, text) = match doc {
+            "privacy" => ("Privacy", include_str!("../../../PRIVACY.md")),
+            "terms" => ("Terms of use", include_str!("../../../TERMS.md")),
+            "license" => ("MIT license", include_str!("../../../LICENSE")),
+            "third-party" => ("Third-party licenses", include_str!("../../../THIRD-PARTY-LICENSES.txt")),
+            _ => return,
+        };
+        if let Some((_, panel)) = &self.panel {
+            let _ = panel.evaluate_script(&format!("showDoc({}, {})", json!(title), json!(text)));
+        }
     }
 
     /// Read the library again, for wallpapers added or changed since.

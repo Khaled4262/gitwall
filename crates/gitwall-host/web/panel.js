@@ -12,6 +12,8 @@ const MARKS = [30, 60, 120, 240], MAX_FPS = 240;
 const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: 'The song playing', audio: 'Sound levels', volume: 'Your PC\'s volume'};
 
 for (const el of document.querySelectorAll('.opt')) on(el, 'change', () => send({cmd: 'opt', key: el.id, value: el.checked}));
+on($('legal'), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'legal', doc: b.dataset.doc}); });
+on($('docClose'), 'click', () => { $('doc').hidden = true; });
 on($('paused'), 'click', () => send({cmd: 'opt', key: 'paused', value: !S.paused}));
 on($('theme'), 'click', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'}));
 on($('brightness'), 'input', e => { dial(e.target); send({cmd: 'opt', key: 'brightness', value: +e.target.value}); });
@@ -149,6 +151,15 @@ if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
     clearTimeout(settle);
     settle = setTimeout(() => { pull = 0; $('page').classList.remove('pull'); $('page').style.translate = ''; }, 140);
   }, {passive: true});
+}
+
+// A document gitwall carries inside the exe, sent when asked for: the large ones stay out of the state.
+function showDoc(title, text) {
+  $('docTitle').textContent = title;
+  $('docText').textContent = text;
+  $('docText').scrollTop = 0;
+  $('doc').hidden = false;
+  $('docClose').focus();
 }
 
 function render(state) {

@@ -37,6 +37,8 @@
   <label class="row"><span>Pause on battery</span><input type="checkbox" class="sw opt" id="pauseOnBattery"></label>
   <label class="row"><span>Start with Windows</span><input type="checkbox" class="sw opt" id="autostart"></label>
   <div class="row"><span>Shortcut on the desktop</span><button id="desktopShortcut">Add</button></div>
+  <div class="row stack"><span>Privacy and terms</span><span class="seg" id="legal" role="group" aria-label="Privacy and terms">
+    <button data-doc="privacy">Privacy</button><button data-doc="terms">Terms</button><button data-doc="license">MIT license</button><button data-doc="third-party">Third-party</button></span></div>
   <div class="row"><span>Delete gitwall from this PC</span><button id="remove" class="hold danger">Hold to delete</button></div>
 </section></details>
 <div class="foot">
@@ -50,6 +52,13 @@
     <input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="cmds" aria-label="Type a command" placeholder="Type a command" autocomplete="off" spellcheck="false">
     <ul id="cmds" role="listbox"></ul>
     <p class="hint">Up and down to move, Enter to run, Esc to close</p>
+  </div>
+</div>
+<div id="doc" role="dialog" aria-modal="true" aria-labelledby="docTitle" hidden>
+  <div id="docBox">
+    <h2 id="docTitle"></h2>
+    <pre id="docText" tabindex="0"></pre>
+    <button id="docClose" class="primary">Close</button>
   </div>
 </div>
 <script src="panel.js"></script>
