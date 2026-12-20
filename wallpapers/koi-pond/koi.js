@@ -573,6 +573,7 @@
       if (p.y < -m) p.y = H + m; else if (p.y > H + m) p.y = -m;
       p.flip += clamp(p.flipTo - p.flip, -dt * 1.8, dt * 1.8);
     }
+    if (notePad) place(notePad);
     for (const p of petals) {
       p.x += p.vx * dt; p.y += (p.vy + Math.sin(time * 0.5 + p.a) * 3) * dt; p.a = (p.a + p.va * dt) % TAU;
       if (p.x > W + 20) { p.x = -20; p.y = rand(0, H); }
@@ -681,12 +682,13 @@
   addEventListener('pointermove', e => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.until = e.timeStamp + 1500; });
 
   // Click the water: a ripple, and nearby koi dart away. Double-click a lily pad: it flips over
-  // and shows a message.
+  // and shows a message, then flips back. Clicking it again flips it back at once.
   const tap = { pad: null, at: 0 };
   addEventListener('pointerdown', e => {
     const x = e.clientX, y = e.clientY;
     let pad = null;
     if (S.lilyPads) for (let i = pads.length - 1; i >= 0 && !pad; i--) if (Math.hypot(pads[i].x - x, pads[i].y - y) < pads[i].r) pad = pads[i];
+    if (pad && pad === notePad) { close(); return; }
     if (pad && pad === tap.pad && e.timeStamp - tap.at < 450) { tap.pad = null; flip(pad); return; }
     tap.pad = pad; tap.at = e.timeStamp;
     ripple(x, y, 1.2);
@@ -716,13 +718,27 @@
       by.textContent = '— ' + item.by;
       note.append(by);
     }
-    // beside the pad: on its right, or on its left where the right has no room
+    place(pad);
+    note.classList.add('show');
+    // The pad stays over for about as long as the message takes to read, then flips back.
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(close, Math.min(10000, Math.max(4000, 2500 + text.length * 60)));
+  }
+
+  // The message sits beside its pad, on its right or, where that has no room, on its left, and
+  // follows the pad as it drifts.
+  function place(pad) {
     const right = pad.x + pad.r + 12, wide = note.offsetWidth;
     note.style.left = clamp(right + wide + 16 > W ? pad.x - pad.r - 12 - wide : right, 16, W - wide - 16) + 'px';
     note.style.top = clamp(pad.y - 40, 16, H - note.offsetHeight - 16) + 'px';
-    note.classList.add('show');
+  }
+
+  // The message fades and its pad turns back over.
+  function close() {
     clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { note.classList.remove('show'); pad.flipTo = 0; notePad = null; }, 9000);
+    note.classList.remove('show');
+    if (notePad) notePad.flipTo = 0;
+    notePad = null;
   }
 
   resize();

@@ -18,5 +18,10 @@
     "type": "checkbox",
     "value": true,
     "text": "Show part names on hover"
+  },
+  "cinema": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Cinematic finish (glow, soft focus, film grain)"
   }
 }
