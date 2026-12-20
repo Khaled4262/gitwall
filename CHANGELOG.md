@@ -4,6 +4,10 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- A short tour the first time gitwall starts, in the same style as the control panel. It is shown once and remembered in `gitwall-settings.json`.
+
 ## [0.1.1] - 2026-12-18
 
 ### Added

@@ -899,7 +899,7 @@ impl App {
             "paused": c.paused, "pauseOnCover": c.pause_on_cover, "pauseOnBattery": c.pause_on_battery,
             "autostart": system::autostart(), "fps": c.fps, "brightness": c.brightness,
             "icons": c.icons, "clock": c.clock, "calendar": c.calendar, "mouse": c.mouse, "rotate": c.rotate,
-            "theme": c.theme,
+            "theme": c.theme, "tourSeen": c.tour_seen,
             "permissions": self.permissions(),
         });
         let _ = panel.evaluate_script(&format!("render({state})"));
@@ -1140,6 +1140,7 @@ impl App {
                     d.show_icons(on);
                 }
             }
+            "tourSeen" => c.tour_seen = on,
             "mouse" => {
                 c.mouse = on;
                 input::enable(on);
