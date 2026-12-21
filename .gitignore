@@ -21,8 +21,9 @@ calendar.json
 *.webm
 *.wmv
 
-# Claude Code's local files (the tracked .claude/settings.json stays tracked)
+# Local AI tool files
 .claude/
+.codex
 
 # OS and editor files
 Thumbs.db
@@ -30,3 +31,4 @@ desktop.ini
 .DS_Store
 .vscode/
 .idea/
+
