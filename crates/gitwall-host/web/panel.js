@@ -14,7 +14,70 @@ const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: '
 for (const el of document.querySelectorAll('.opt')) on(el, 'change', () => send({cmd: 'opt', key: el.id, value: el.checked}));
 on($('legal'), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'legal', doc: b.dataset.doc}); });
 on($('docClose'), 'click', () => { $('doc').hidden = true; });
-on($('tourDone'), 'click', () => send({cmd: 'opt', key: 'tourSeen', value: true}));
+// Keep controls usable throughout the tour. Never change a preference for a demo.
+let tourStep = -1, offered = false, previousSection, previousScroll;
+function tourSteps() {
+  const steps = [['grid', 'Pick a wallpaper', side.w ? 'Try a tile to switch instantly. You’re showing ' + side.w.title + '.' : 'Select a tile or use Add files to bring in a wallpaper.']];
+  if (S.displays.length > 1) steps.push(['displays', 'Choose a screen', 'Choose a display to show the wallpaper there alone, or All displays to fill every screen.']);
+  return steps.concat([
+    ['paused', 'Pause and resume', S.paused ? 'Press Play to resume your wallpapers.' : 'Press Pause to stop motion across all displays. The button beside it changes the panel theme.'],
+    ['fps', 'Adjust motion', 'Try 30 fps to save power or 60 for smoother motion. Use the slider below it to dim the wallpaper.'],
+    ['mouse', 'Try the desktop', 'Turn on mouse interaction to explore PC components, make ripples in Koi Pond or drag the volume knob on Vinyl.'],
+    $('grantsBox').hidden ? ['pauseOnCover', 'Save power', 'Pause behind full-screen apps or on battery. Web wallpaper permissions also appear here when available.']
+      : ['grantsBox', 'Control access', 'Added web wallpapers start offline. Use these switches to decide what this page can access.'],
+    ['cmdk', 'Find a command', 'Press Ctrl K and type a few letters to find a setting or wallpaper. Replay this tour anytime below the tiles.'],
+  ]);
+}
+function showStep(index, move = true) {
+  const steps = tourSteps();
+  if (index >= steps.length) return endTour();
+  tourStep = Math.max(0, index);
+  const [id, title, text] = steps[tourStep], control = $(id);
+  const target = control.closest('.row') || control;
+  document.querySelector('.tourTarget')?.classList.remove('tourTarget');
+  target.classList.add('tourTarget');
+  $('tour').hidden = false;
+  $('tourCount').textContent = (tourStep + 1) + ' / ' + steps.length;
+  $('tourTitle').textContent = title;
+  if ($('tourText').textContent !== text) $('tourText').textContent = text;
+  $('tourBack').disabled = !tourStep;
+  $('tourNext').textContent = tourStep === steps.length - 1 ? 'Finish' : 'Next';
+  if (!move) return;
+  const section = target.closest('details');
+  if (section) section.open = true;
+  $('tourNext').focus({preventScroll: true});
+  positionStep();
+}
+function positionStep() {
+  const target = document.querySelector('.tourTarget');
+  if (!target) return;
+  const space = $('tour').offsetHeight + 32;
+  document.body.style.setProperty('--tour-space', space + 'px');
+  const rect = target.getBoundingClientRect();
+  window.scrollBy({top: rect.top - Math.max(12, (innerHeight - space - rect.height) / 2), behavior: 'instant'});
+}
+function startTour() {
+  if (!S || tourStep >= 0) return;
+  offered = true;
+  previousSection = document.querySelector('details[open]');
+  previousScroll = scrollY;
+  showStep(0);
+}
+function endTour() {
+  tourStep = -1;
+  $('tour').hidden = true;
+  document.querySelector('.tourTarget')?.classList.remove('tourTarget');
+  for (const section of document.querySelectorAll('details')) section.open = section === previousSection;
+  $('startTour').focus({preventScroll: true});
+  scrollTo(0, previousScroll);
+  if (!S.tourSeen) send({cmd: 'opt', key: 'tourSeen', value: true});
+}
+on($('startTour'), 'click', startTour);
+on($('skipTour'), 'click', endTour);
+on($('tourNext'), 'click', () => showStep(tourStep + 1));
+on($('tourBack'), 'click', () => showStep(tourStep - 1));
+on(window, 'resize', positionStep);
+new ResizeObserver(positionStep).observe($('tour'));
 on($('paused'), 'click', () => send({cmd: 'opt', key: 'paused', value: !S.paused}));
 on($('theme'), 'click', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'}));
 on($('brightness'), 'input', e => { dial(e.target); send({cmd: 'opt', key: 'brightness', value: +e.target.value}); });
@@ -32,7 +95,7 @@ on($('fps'), 'input', e => {
 on($('fps'), 'change', e => send({cmd: 'opt', key: 'fps', value: +e.target.value === MAX_FPS ? 0 : +e.target.value}));
 on($('displays'), 'click', e => {
   const b = e.target.closest('button');
-  if (b) { sel = b.dataset.name; send({cmd: 'show', display: sel, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0].id}); }
+  if (b) { sel = b.dataset.name; send({cmd: 'show', display: sel, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0]?.id}); }
 });
 on($('grid'), 'click', e => {
   const card = e.target.closest('.card');
@@ -47,10 +110,11 @@ on($('side'), 'click', e => {
   if (b && b.dataset.press) send({cmd: 'prop', id: side.w.id, key: side.keys[+b.dataset.press], value: true, once: true});
   else if (b && b.dataset.reset) send({cmd: 'reset', id: side.w.id});
 });
-// Esc closes the command box, or else a document, or else the open section. The tour waits for its button.
+// Esc closes the command box, or else a document, then the walkthrough or the open section.
 on(document, 'keydown', e => {
-  if (e.key !== 'Escape' || !$('palette').hidden || !$('tour').hidden) return;
+  if (e.key !== 'Escape' || !$('palette').hidden) return;
   if (!$('doc').hidden) { $('doc').hidden = true; return; }
+  if (tourStep >= 0) { endTour(); return; }
   const open = document.querySelector('details[open]');
   if (open) { open.open = false; open.querySelector('summary').focus(); }
 });
@@ -167,8 +231,6 @@ function showDoc(title, text) {
 function render(state) {
   S = state;
   document.documentElement.dataset.theme = S.theme;
-  if ($('tour').hidden && !S.tourSeen) { $('tour').hidden = false; $('tourDone').focus(); }
-  else if (S.tourSeen) $('tour').hidden = true;
   // The display the wallpaper is on: all, or the one that has it alone. Otherwise the last pick.
   const lit = S.displays.filter(d => d.wallpaper);
   if (lit.length === S.displays.length && new Set(lit.map(d => d.wallpaper)).size === 1) sel = '*';
@@ -196,11 +258,13 @@ function render(state) {
       <span class="t" title="${esc(w.title)}">${esc(w.title)}</span></button>`).join('')
     + '<button class="card add"><b aria-hidden="true">+</b>Add files</button>';
   side(S.wallpapers.find(w => w.id === cur));
+  if (!offered && !S.tourSeen) startTour();
+  else if (tourStep >= 0) showStep(tourStep, false);
 }
 
 function side(w) {
   side.w = w;
-  const G = w && S.permissions[w.id];
+  const G = w && Object.hasOwn(S.permissions, w.id) && S.permissions[w.id];
   $('grantsBox').hidden = !G;
   $('grants').innerHTML = G ? Object.keys(GRANTS).filter(k => G.asks[k]).map(k =>
     `<label class="row"><span>${GRANTS[k]}</span><input type="checkbox" class="sw" data-grant="${k}" ${G.has[k] ? 'checked' : ''}></label>`).join('') : '';
@@ -213,7 +277,9 @@ function side(w) {
   side.keys = Object.keys(P);
   side.keys.forEach((k, n) => {
     // Controls refer to a setting by its position, so any setting name is safe in them.
-    const p = P[k], v = vals[k] ?? p.value, id = 'p_' + n, at = `id="${id}" data-n="${n}"`;
+    const p = P[k];
+    if (!p || (p.type === 'dropdown' && !Array.isArray(p.items))) return;
+    const v = vals[k] ?? p.value, id = 'p_' + n, at = `id="${id}" data-n="${n}"`;
     switch (p.type) {
       case 'slider': h += `<label class="p" for="${id}">${esc(p.text)} <b id="${id}_v">${esc(v)}</b></label>
         <input type="range" ${at} min="${esc(p.min)}" max="${esc(p.max)}" step="${esc(p.step || 1)}" value="${esc(v)}">`; break;
@@ -237,7 +303,7 @@ function side(w) {
     [S.paused ? 'Resume' : 'Pause', () => send({cmd: 'opt', key: 'paused', value: !S.paused})],
     [dark() ? 'Switch to light theme' : 'Switch to dark theme', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'})],
     ...(S.displays.length > 1 ? [['All displays', '*'], ...S.displays.map(d => [d.label, d.name])].map(([t, name]) =>
-      [`Show on ${t}`, () => { sel = name; send({cmd: 'show', display: name, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0].id}); }]) : []),
+      [`Show on ${t}`, () => { sel = name; send({cmd: 'show', display: name, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0]?.id}); }]) : []),
     ...S.wallpapers.map(w => [`Wallpaper: ${w.title}`, () => send({cmd: 'set', display: sel, id: w.id})]),
     ...[30, 60, 120, 0].map(f => [`Frame rate: ${f || 'Max'}${f ? ' fps' : ''}`, () => send({cmd: 'opt', key: 'fps', value: f})]),
     ['Brightness up', () => send({cmd: 'opt', key: 'brightness', value: Math.min(1, +(S.brightness + 0.1).toFixed(2))})],
@@ -245,6 +311,7 @@ function side(w) {
     toggle('icons', 'desktop icons'), toggle('clock', 'the clock'), toggle('calendar', 'the calendar'), toggle('mouse', 'mouse reaction'),
     toggle('pauseOnCover', 'pause behind full-screen apps'), toggle('pauseOnBattery', 'pause on battery'), toggle('autostart', 'start with Windows'),
     ...[[0, 'Off'], [60, '1 hour'], [180, '3 hours'], [1440, '24 hours']].map(([m, t]) => [`Change wallpaper: ${t}`, () => send({cmd: 'opt', key: 'rotate', value: m})]),
+    ['Take a tour', startTour],
     ['Open the wallpaper folder', () => send({cmd: 'folder'})],
     ['Add wallpaper files', () => send({cmd: 'add'})],
     ['Add a desktop shortcut', () => send({cmd: 'desktopShortcut'})],

@@ -103,14 +103,16 @@ pub fn walls_dir() -> PathBuf {
 
 /// A file in `dir` that names a wallpaper while it loads, so that one that crashed or hung gitwall
 /// as it loaded is known at the next start, rather than crashing it again.
-pub struct Loading(PathBuf);
+pub struct Loading(Option<PathBuf>);
 
 impl Loading {
     pub fn new(dir: &Path, id: &str) -> Loading {
-        let path = dir.join(&consent::sha256(id.as_bytes())[..16]);
+        let hash = consent::sha256(id.as_bytes());
+        let Some(key) = hash.get(..16) else { return Loading(None) };
+        let path = dir.join(key);
         let _ = fs::create_dir_all(dir);
         let _ = fs::write(&path, id);
-        Loading(path)
+        Loading(Some(path))
     }
 
     /// The wallpapers that were still loading when gitwall last stopped. Forgets them.
@@ -124,7 +126,9 @@ impl Loading {
 
 impl Drop for Loading {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        if let Some(path) = &self.0 {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -388,8 +392,6 @@ pub fn import(src: &Path) -> std::io::Result<String> {
     Ok(id.into_owned())
 }
 
-/// Unpack a zip into `target`, replacing an earlier copy. A zip that holds one top folder is
-/// unpacked from inside it.
 /// The most an added zip may unpack to, so that a crafted one can't fill the disk.
 const ZIP_BYTES: u64 = 2 << 30;
 const ZIP_FILES: usize = 10_000;
@@ -421,28 +423,45 @@ fn small_enough(archive: &mut zip::ZipArchive<fs::File>) -> std::io::Result<()> 
     Ok(())
 }
 
+/// Stage a zip next to its destination and unwrap a single top-level folder.
 fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
+    // Only clean up a folder created by this import. A sibling with a similar name
+    // may itself be a wallpaper.
     let mut temp = target.as_os_str().to_owned();
-    temp.push(".unpacking");
+    temp.push(format!(".unpacking-{}", std::process::id()));
     let temp = PathBuf::from(temp);
-    let _ = fs::remove_dir_all(&temp);
+    fs::create_dir(&temp)?;
     let result = (|| -> std::io::Result<()> {
         let mut archive = zip::ZipArchive::new(fs::File::open(zip)?)?;
         small_enough(&mut archive)?;
         // A link could lead a wallpaper's host out of its folder, so links aren't unpacked.
         let links = zip::read::SymlinkExtractAction::NoExtract;
-        archive.extract_with_options(&temp, zip::read::ExtractOptions::default().symlink_action(links))?;
-        let items: Vec<_> = fs::read_dir(&temp)?.flatten().collect();
+        let incoming = temp.join("new");
+        archive.extract_with_options(&incoming, zip::read::ExtractOptions::default().symlink_action(links))?;
+        let items: Vec<_> = fs::read_dir(&incoming)?.collect::<std::io::Result<_>>()?;
         let root = match items.as_slice() {
             [only] if only.path().is_dir() => only.path(),
-            _ => temp.clone(),
+            _ => incoming,
         };
-        if target.exists() {
-            fs::remove_dir_all(target)?;
+        if !target.try_exists()? {
+            return fs::rename(root, target);
         }
-        fs::rename(root, target)
+        if !target.is_dir() {
+            return Err(std::io::Error::other("a file has that name"));
+        }
+        let backup = temp.join("previous");
+        fs::rename(target, &backup)?;
+        if let Err(error) = fs::rename(root, target) {
+            if fs::rename(&backup, target).is_err() {
+                return Err(std::io::Error::other(format!("previous wallpaper saved at {}", backup.display())));
+            }
+            return Err(error);
+        }
+        fs::remove_dir_all(backup)
     })();
-    let _ = fs::remove_dir_all(&temp);
+    if !temp.join("previous").try_exists().unwrap_or(true) {
+        let _ = fs::remove_dir_all(&temp);
+    }
     result
 }
 
@@ -532,7 +551,17 @@ mod tests {
         unpack(&zip, &target).unwrap();
         assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "a");
         assert!(target.join("wall/inner.js").is_file());
-        assert!(!dir.join("wall.unpacking").exists());
+        assert!(!dir.join(format!("wall.unpacking-{}", std::process::id())).exists());
+    }
+
+    #[test]
+    fn importing_preserves_neighboring_folders() {
+        let (dir, zip) = zip_with("neighbors", &[("index.html", "new")]);
+        let neighbor = dir.join("wall.unpacking");
+        fs::create_dir(&neighbor).unwrap();
+        fs::write(neighbor.join("keep"), "mine").unwrap();
+        unpack(&zip, &dir.join("wall")).unwrap();
+        assert_eq!(fs::read_to_string(neighbor.join("keep")).unwrap(), "mine");
     }
 
     #[test]
@@ -602,7 +631,7 @@ mod tests {
         fs::write(dir.join("bad.zip"), "not a zip").unwrap();
         assert!(unpack(&dir.join("bad.zip"), &target).is_err());
         assert_eq!(fs::read_to_string(target.join("index.html")).unwrap(), "old");
-        assert!(!dir.join("wall.unpacking").exists());
+        assert!(!dir.join(format!("wall.unpacking-{}", std::process::id())).exists());
     }
 
     #[test]

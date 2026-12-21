@@ -533,7 +533,7 @@ impl App {
 
     fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Option<WebView> {
         let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &page_settings(&self.cfg).to_string());
-        let settings = Value::Object(self.cfg.values(w));
+        let settings = js_text(&Value::Object(self.cfg.values(w)));
         let track = if w.feeds.music {
             format!("window.livelyCurrentTrack && livelyCurrentTrack({});", js_text(&self.track))
         } else {
@@ -542,8 +542,8 @@ impl App {
         let level = if w.feeds.volume { audio::volume() } else { None };
         let level = level.map_or(String::new(), |v| format!("window.gitwallVolume && gitwallVolume({v});"));
         let apply_settings = format!(
-            "addEventListener('load', () => {{ const p = {settings}; \
-             if (window.livelyPropertyListener) for (const k in p) livelyPropertyListener(k, p[k]); {track} {level} }})"
+            "addEventListener('load', () => {{ const p = JSON.parse({settings}); \
+             if (window.livelyPropertyListener) for (const k of Object.keys(p)) livelyPropertyListener(k, p[k]); {track} {level} }})"
         );
         let reach = reach(w);
         let (volume, origin) = (w.feeds.volume, reach.clone());
@@ -902,7 +902,7 @@ impl App {
             "theme": c.theme, "tourSeen": c.tour_seen,
             "permissions": self.permissions(),
         });
-        let _ = panel.evaluate_script(&format!("render({state})"));
+        let _ = panel.evaluate_script(&format!("render(JSON.parse({}))", js_text(&state)));
     }
 
     /// For each web wallpaper on show, what it may ask for (the internet, and the live data it asks
@@ -954,6 +954,11 @@ impl App {
     /// over only to get some.
     pub fn decided(&mut self, id: String, files: String, allowed: Feeds) {
         self.asking.remove(&id);
+        if !self.lib.iter().any(|w| w.id == id && w.fingerprint() == files) {
+            self.restart(&id);
+            self.push_state();
+            return;
+        }
         let internet = self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
         self.cfg.grants.insert(id.clone(), Grant { files, allowed, internet });
         self.cfg.save();
@@ -969,6 +974,11 @@ impl App {
         self.rescan();
         let Some(w) = self.lib.iter().find(|w| w.id == id && w.kind == Kind::Web) else { return };
         let files = w.fingerprint();
+        if files.is_empty() || self.screens.iter().any(|s| s.wallpaper == id && s.files != files) {
+            self.restart(id);
+            self.tell("The wallpaper changed or its files couldn't be verified. Check its permissions again.");
+            return;
+        }
         let grant = self.cfg.grants.get(id);
         let (mut allowed, mut internet) = (consent::allowed(w, grant, &files), consent::online(w, grant, &files));
         match key {
@@ -1012,7 +1022,7 @@ impl App {
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
             }
-            "opt" => self.set_option(&text("key"), &m["value"]),
+            "opt" => return self.set_option(&text("key"), &m["value"]),
             "grant" => self.set_grant(&text("id"), &text("key"), m["value"].as_bool().unwrap_or(false)),
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
@@ -1296,6 +1306,54 @@ mod tests {
         unsafe { environment.FailureReportFolderPath(&mut dumps) }.unwrap();
         let dumps = PathBuf::from(webview2_com::take_pwstr(dumps));
         assert!(dumps.starts_with(&profile), "{}", dumps.display());
+    }
+
+    #[test]
+    #[ignore = "needs WebView2 and a desktop"]
+    fn forwarded_mouse_hits_the_same_fraction_of_the_page() {
+        use windows::Win32::Foundation::{POINT, WPARAM};
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let host = Host::new(desktop::Rect { x: 50, y: 80, w: 800, h: 600 });
+        let profile = std::env::temp_dir().join("gitwall-test-mouse");
+        let env = environment(&profile, BROWSER).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _view = guarded(env)
+            .with_html(r#"<script>
+                onpointermove = e => ipc.postMessage(JSON.stringify([e.clientX/innerWidth, e.clientY/innerHeight, devicePixelRatio]));
+                onload = () => ipc.postMessage('ready');
+            </script>"#)
+            .with_ipc_handler(move |r| { let _ = tx.send(r.body().clone()); })
+            .build(&host).unwrap();
+        let start = Instant::now();
+        let mut ready = false;
+        while start.elapsed() < Duration::from_secs(8) {
+            unsafe {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            if let Ok(reply) = rx.try_recv() {
+                if reply == "ready" {
+                    ready = true;
+                } else {
+                    let [x, y, dpr]: [f64; 3] = serde_json::from_str(&reply).unwrap();
+                    println!("mouse at {x}, {y} on a page scaled by {dpr}");
+                    assert!((x - 0.75).abs() < 0.005 && (y - 0.5).abs() < 0.005);
+                    return;
+                }
+            }
+            if ready && let Some(page) = input::page_window(host.0) {
+                let pos = input::mouse_position(POINT { x: 600, y: 300 });
+                unsafe { PostMessageW(Some(page), WM_MOUSEMOVE, WPARAM(0), pos) }.unwrap();
+                ready = false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("no mouse event received");
     }
 
     #[test]

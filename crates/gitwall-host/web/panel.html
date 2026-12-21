@@ -16,7 +16,7 @@
 <h2>Wallpaper</h2>
 <section class="panel">
   <div id="grid"></div>
-  <div class="links"><button id="folder">Open folder</button></div>
+  <div class="links"><button id="folder">Open folder</button><button id="startTour">Take a tour</button></div>
 </section>
 
 <details name="more" id="settingsBox" open><summary>Wallpaper settings</summary><section class="panel">
@@ -61,17 +61,16 @@
     <button id="docClose" class="primary">Close</button>
   </div>
 </div>
-<div id="tour" role="dialog" aria-modal="true" aria-labelledby="tourTitle" hidden>
-  <div id="tourBox">
-    <h2 id="tourTitle">Welcome to gitwall</h2>
-    <ul>
-      <li>Pick a wallpaper in the grid. With more than one display, choose which one it goes on.</li>
-      <li>Pause, theme and settings sit at the top. Frame rate and brightness keep gitwall light.</li>
-      <li>Press <kbd>Ctrl K</kbd> to run any command from the keyboard.</li>
-      <li>Wallpapers that use the web stay offline until you allow them in <b>More</b>.</li>
-    </ul>
-    <button id="tourDone" class="primary">Got it</button>
+<aside id="tour" aria-labelledby="tourTitle" hidden>
+  <div aria-live="polite" aria-atomic="true">
+    <span id="tourCount"></span><h2 id="tourTitle"></h2>
+    <p id="tourText"></p>
   </div>
-</div>
+  <div class="tourActions">
+    <button id="skipTour">Skip tour</button>
+    <button id="tourBack">Back</button>
+    <button id="tourNext" class="primary">Next</button>
+  </div>
+</aside>
 <script src="panel.js"></script>
 </body></html>

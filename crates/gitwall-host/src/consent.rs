@@ -21,6 +21,10 @@ pub struct Grant {
     pub internet: bool,
 }
 
+fn matches_files(grant: &Grant, files: &str) -> bool {
+    !files.is_empty() && grant.files == files
+}
+
 /// Whether `w` is a web page that asks for live data, which the user decides on.
 pub fn asks(w: &Wallpaper) -> bool {
     w.kind == Kind::Web && w.feeds != Feeds::default()
@@ -29,7 +33,7 @@ pub fn asks(w: &Wallpaper) -> bool {
 /// Whether to ask the user about `w`: it asks for live data and they haven't decided for `files`,
 /// the fingerprint of its files now.
 pub fn undecided(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
-    asks(w) && grant.is_none_or(|g| g.files != files)
+    asks(w) && !files.is_empty() && grant.is_none_or(|g| g.files != files)
 }
 
 /// The live data `w` gets of what it asks for. Shaders and scenes are drawn by gitwall, so the
@@ -37,7 +41,7 @@ pub fn undecided(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
 pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
     match (w.kind, grant) {
         (Kind::Shader | Kind::Scene, _) => w.feeds,
-        (Kind::Web, Some(g)) if g.files == files => Feeds {
+        (Kind::Web, Some(g)) if matches_files(g, files) => Feeds {
             system: w.feeds.system && g.allowed.system,
             music: w.feeds.music && g.allowed.music,
             audio: w.feeds.audio && g.allowed.audio,
@@ -52,7 +56,7 @@ pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
 pub fn online(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
     match w.kind {
         Kind::Url => true,
-        Kind::Web => grant.is_some_and(|g| g.files == files && g.internet),
+        Kind::Web => grant.is_some_and(|g| matches_files(g, files) && g.internet),
         _ => false,
     }
 }
@@ -68,7 +72,7 @@ pub fn approve_bundled(
     let mut changed = false;
     let as_shipped = lib.iter().filter(|w| asks(w)).filter_map(|w| {
         let shipped = library::shipped(&w.id)?;
-        (files(w) == shipped).then_some((w, shipped))
+        (!shipped.is_empty() && files(w) == shipped).then_some((w, shipped))
     });
     for (w, shipped) in as_shipped {
         let grant = grants.entry(w.id.clone()).or_insert_with(|| Grant { allowed: w.feeds, ..Grant::default() });
@@ -123,42 +127,51 @@ pub fn ask(question: &str) -> bool {
 /// name. Empty if Windows can't hash.
 pub fn fingerprint(path: &Path) -> String {
     let mut files = Vec::new();
-    list(path, "", &mut files);
+    if list(path, "", &mut files).is_err() {
+        return String::new();
+    }
     files.sort();
     let open = |(name, path): (String, PathBuf)| {
         let file = File::open(path).ok()?;
         Some((name, file.metadata().ok()?.len(), file))
     };
-    digest(files.into_iter().filter_map(open))
+    digest(files.into_iter().map(open)).unwrap_or_default()
 }
 
 /// The [`fingerprint`] of a folder holding these files.
 pub fn fingerprint_of(mut files: Vec<(String, &[u8])>) -> String {
     files.sort();
-    digest(files.into_iter().map(|(name, bytes)| (name, bytes.len() as u64, bytes)))
+    digest(files.into_iter().map(|(name, bytes)| Some((name, bytes.len() as u64, bytes)))).unwrap_or_default()
 }
 
 /// SHA-256 of `data`, in hex. Empty if Windows can't hash.
 pub fn sha256(data: &[u8]) -> String {
     let Some(mut hash) = Sha256::new() else { return String::new() };
-    hash.update(data);
-    hex(hash.finish())
+    hash.update(data).and_then(|_| hash.finish()).map(hex).unwrap_or_default()
 }
 
-fn digest<R: Read>(files: impl Iterator<Item = (String, u64, R)>) -> String {
-    let Some(mut hash) = Sha256::new() else { return String::new() };
+fn digest<R: Read>(files: impl Iterator<Item = Option<(String, u64, R)>>) -> Option<String> {
+    let mut hash = Sha256::new()?;
     let mut buffer = vec![0u8; 1 << 16];
-    for (name, size, content) in files {
-        // Each file's name and size come first, so no other set of files hashes the same.
-        hash.update(name.as_bytes());
-        hash.update(&[0]);
-        hash.update(&size.to_le_bytes());
-        let mut content = content.take(size);
-        while let Ok(n @ 1..) = content.read(&mut buffer) {
-            hash.update(&buffer[..n]);
+    for file in files {
+        let (name, size, mut content) = file?;
+        hash.update(name.as_bytes())?;
+        hash.update(&[0])?;
+        hash.update(&size.to_le_bytes())?;
+        let mut remaining = size;
+        loop {
+            let n = content.read(&mut buffer).ok()?;
+            if n == 0 {
+                break;
+            }
+            remaining = remaining.checked_sub(n as u64)?;
+            hash.update(&buffer[..n])?;
+        }
+        if remaining != 0 {
+            return None;
         }
     }
-    hex(hash.finish())
+    Some(hex(hash.finish()?))
 }
 
 fn hex(bytes: [u8; 32]) -> String {
@@ -167,20 +180,24 @@ fn hex(bytes: [u8; 32]) -> String {
 
 /// The files under `path`, or `path` itself, each named relative to it with `/`. Links to folders
 /// are not followed, so a folder can't loop back on itself.
-fn list(path: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(entries) = std::fs::read_dir(path) else {
+fn list(path: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) -> std::io::Result<()> {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+        return Err(std::io::Error::other("cannot verify a linked file"));
+    }
+    if metadata.is_file() {
         out.push((prefix.to_string(), path.to_path_buf()));
-        return;
-    };
-    for e in entries.flatten() {
-        let name = format!("{prefix}{}", e.file_name().to_string_lossy());
-        let Ok(kind) = e.file_type() else { continue };
-        if kind.is_dir() {
-            list(&e.path(), &format!("{name}/"), out);
-        } else if !(kind.is_symlink() && e.path().is_dir()) {
-            out.push((name, e.path()));
+    } else {
+        for entry in std::fs::read_dir(path)? {
+            let entry = entry?;
+            let name = entry.file_name().into_string().map_err(|_| std::io::Error::other("invalid file name"))?;
+            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            list(&entry.path(), &rel, out)?;
         }
     }
+    Ok(())
 }
 
 /// SHA-256 from Windows (CNG).
@@ -193,14 +210,14 @@ impl Sha256 {
         Some(Sha256(handle))
     }
 
-    fn update(&mut self, data: &[u8]) {
-        let _ = unsafe { BCryptHashData(self.0, data, 0) };
+    fn update(&mut self, data: &[u8]) -> Option<()> {
+        unsafe { BCryptHashData(self.0, data, 0) }.ok().ok()
     }
 
-    fn finish(self) -> [u8; 32] {
+    fn finish(self) -> Option<[u8; 32]> {
         let mut out = [0u8; 32];
-        let _ = unsafe { BCryptFinishHash(self.0, &mut out, 0) };
-        out
+        unsafe { BCryptFinishHash(self.0, &mut out, 0) }.ok().ok()?;
+        Some(out)
     }
 }
 
@@ -300,6 +317,18 @@ mod tests {
         // Changed files take the permission back and ask again.
         assert!(undecided(&page, Some(&music), "b"));
         assert_eq!(allowed(&page, Some(&music), "b"), Feeds::default());
+    }
+
+    #[test]
+    fn incomplete_files_never_authorize_a_page() {
+        let page = wallpaper("monitor", Kind::Web, MUSIC);
+        let grant = Grant { files: String::new(), allowed: MUSIC, internet: true };
+        assert!(!online(&page, Some(&grant), ""));
+        assert_eq!(allowed(&page, Some(&grant), ""), Feeds::default());
+        assert!(!undecided(&page, None, ""));
+        for size in [1, 3] {
+            assert!(digest(std::iter::once(Some(("x".into(), size, &b"ab"[..])))).is_none());
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Testing
 
-`cargo test` checks the plain logic: wallpaper file types and addresses, file names that would leave a wallpaper's folder, importing zips and the limits on what they unpack to, settings and keeping a broken settings file aside, keeping user folders out of the log, mouse scaling, screen rectangles, live readings and the sound formats they read, scene files (layers, keyframes, parallax and particles, and that any numbers in them are safe), the size limit on a scene's pictures, leaving out wallpapers that crashed gitwall or keep crashing, not running beside a copy that won't quit, writing a shortcut only when it's missing or opens another program, removing only gitwall's own data, shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
+`cargo test` checks the plain logic: wallpaper file types and addresses, file names that would leave a wallpaper's folder, importing zips and the limits on what they unpack to, settings and keeping a broken settings file aside, keeping user folders out of the log, mouse coordinates, screen rectangles, live readings and the sound formats they read, scene files (layers, keyframes, parallax and particles, and that any numbers in them are safe), the size limit on a scene's pictures, leaving out wallpapers that crashed gitwall or keep crashing, not running beside a copy that won't quit, writing a shortcut only when it's missing or opens another program, removing only gitwall's own data, shader error messages, and that every recipe in the cookbook compiles. The shader test needs a graphics card.
 
 Two tests need a desktop, which CI may not have, so `cargo test` leaves them out (they are marked `#[ignore]`) and the app check below runs them: that WebView2 keeps crash dumps in gitwall's browser profile, and that only a click on **Allow** allows a wallpaper live data (Enter and Esc answer **Don't allow**). To run them on their own: `cargo test --release -- --ignored`.
 
@@ -38,7 +38,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 ## Mouse
 
 - [ ] Koi Pond: the fish swim away from the mouse, and double-clicking a lily pad flips it.
-- [ ] Inside the Machine: hovering over the CPU shows your processor's name and how busy it is.
+- [ ] Inside the Machine: at 125% or 150% Windows scaling, move across the CPU, memory and graphics card edges. The highlight should follow the visible component, even with camera drift on. Hold still over the CPU and check that its load updates.
 - [ ] Turn off **Wallpaper reacts to the mouse**. The wallpaper stops reacting, and desktop icons still work.
 
 ## Live data
@@ -54,6 +54,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 ## Panel
 
+- [ ] Choose **Take a tour**, try the highlighted controls, go back, and exit with Esc. Replay it and finish. Check that the display step appears only with multiple monitors and that reopening the panel does not restart the tour.
 - [ ] The frame-rate slider's dot clings to 30, 60, 120 and Max, and the readout above it follows. Switches can be dragged and tapped, and the page bounces at its top and bottom when scrolled past the end with the mouse wheel.
 - [ ] The sun/moon button beside pause switches the panel between dark and light at once, and the pause button folds its two bars into a triangle and back as you click it.
 - [ ] **Ctrl K** opens the command box: typing narrows the list, the arrows move, Enter runs a command and Esc closes it. Try pause, the theme, a wallpaper, a frame rate and **Quit gitwall**. Nothing in it deletes gitwall.

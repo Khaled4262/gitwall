@@ -4,7 +4,7 @@
 use crate::desktop::{Rect, class_of, is_desktop};
 use std::cell::RefCell;
 use windows::Win32::Foundation::*;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::BOOL;
 
@@ -37,7 +37,7 @@ pub fn set_targets(hosts: &[(Rect, HWND)]) {
 }
 
 /// The WebView's input window (Chromium's render widget) inside a host window.
-fn page_window(host: HWND) -> Option<HWND> {
+pub(crate) fn page_window(host: HWND) -> Option<HWND> {
     unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> BOOL {
         if class_of(hwnd) == "Chrome_RenderWidgetHostHWND" {
             unsafe { *(out.0 as *mut HWND) = hwnd };
@@ -52,10 +52,10 @@ fn page_window(host: HWND) -> Option<HWND> {
     (!found.is_invalid()).then_some(found)
 }
 
-/// Message coordinate for a point `offset` physical pixels into a page shown at `dpi`. The
-/// WebView reads posted mouse coordinates as device-independent pixels, so they are scaled down.
-fn page_point(offset: i32, dpi: u32) -> u32 {
-    (offset * 96 / dpi.max(96) as i32) as u32 & 0xFFFF
+/// WM_MOUSE messages carry signed client coordinates. Chromium converts those to CSS
+/// pixels itself. Scaling here as well would move the pointer twice on high-DPI displays.
+pub(crate) fn mouse_position(pt: POINT) -> LPARAM {
+    LPARAM(((pt.x as u16 as u32) | ((pt.y as u16 as u32) << 16)) as isize)
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -65,11 +65,12 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
             let pt = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
             if is_desktop(WindowFromPoint(pt)) {
                 TARGETS.with_borrow(|targets| {
-                    if let Some((r, page)) = targets.iter().find(|(r, _)| r.contains(pt.x, pt.y)) {
-                        let dpi = GetDpiForWindow(*page);
-                        let (x, y) = (page_point(pt.x - r.x, dpi), page_point(pt.y - r.y, dpi));
-                        let keys = if msg == WM_LBUTTONDOWN { MK_LBUTTON } else { 0 };
-                        let _ = PostMessageW(Some(*page), msg, WPARAM(keys), LPARAM((x | (y << 16)) as isize));
+                    if let Some((_, page)) = targets.iter().find(|(r, _)| r.contains(pt.x, pt.y)) {
+                        let mut client = pt;
+                        if ScreenToClient(*page, &mut client).as_bool() {
+                            let keys = if msg == WM_LBUTTONDOWN { MK_LBUTTON } else { 0 };
+                            let _ = PostMessageW(Some(*page), msg, WPARAM(keys), mouse_position(client));
+                        }
                     }
                 });
             }
@@ -80,13 +81,11 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
 
 #[cfg(test)]
 mod tests {
-    use super::page_point;
+    use super::*;
 
     #[test]
-    fn mouse_points_are_scaled_to_the_page() {
-        assert_eq!(page_point(1000, 96), 1000);
-        assert_eq!(page_point(1000, 120), 800);
-        assert_eq!(page_point(1920, 192), 960);
-        assert_eq!(page_point(500, 0), 500);
+    fn mouse_messages_keep_client_pixels_on_both_axes() {
+        assert_eq!(mouse_position(POINT { x: 1920, y: 1080 }).0, (1080 << 16) | 1920);
+        assert_eq!(mouse_position(POINT { x: -1, y: 20 }).0, (20 << 16) | 65535);
     }
 }
