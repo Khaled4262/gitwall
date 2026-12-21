@@ -157,11 +157,14 @@ function heatsink(c, x, y, w, h, vertical) {
   drop(c, x, y, w, h, 6, 7);
   c.fillStyle = metal(c, x, y, w, h, 0.62); rect(c, x, y, w, h, 6); c.fill();
   brushed(c, x, y, w, h, 6);
-  c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 2;
-  c.beginPath();
-  if (vertical) for (let yy = y + 8; yy < y + h - 4; yy += 9) { c.moveTo(x + 6, yy); c.lineTo(x + w - 6, yy); }
-  else for (let xx = x + 8; xx < x + w - 4; xx += 9) { c.moveTo(xx, y + 6); c.lineTo(xx, y + h - 6); }
-  c.stroke();
+  // Deep channels between machined fins, with a narrow reflection on the lit edge.
+  for (let i = 7; i < (vertical ? h : w) - 6; i += 9) {
+    for (const [offset, width, color] of [[0, 5, '#0a0e13c9'], [0, 1.5, '#0009'], [5, 1, '#f3f4ff9e']]) {
+      c.fillStyle = color;
+      if (vertical) c.fillRect(x + 5, y + i + offset, w - 10, width);
+      else c.fillRect(x + i + offset, y + 5, width, h - 10);
+    }
+  }
   c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 1; rect(c, x, y, w, h, 6); c.stroke();
 }
 
@@ -321,13 +324,6 @@ function drawBoard() {
   text(c, '12V-2x6', gp.x + gp.w - 195, gp.y - 30, 11, undefined, 'center');
   c.fillStyle = '#d4b25c'; for (let i = 0; i < 60; i++) c.fillRect(gp.x + 340 + i * 9, gp.y - 10, 5, 10);
   text(c, 'PCIE_X16', gp.x + 340, gp.y - 18, 11);
-  // fan rings (blades animate)
-  for (const f of FANS) {
-    c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.arc(f.x + 4, f.y + 6, f.r + 10, 0, TAU); c.fill();
-    c.fillStyle = '#16181b'; c.beginPath(); c.arc(f.x, f.y, f.r + 8, 0, TAU); c.fill();
-    c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 2; c.stroke();
-    c.fillStyle = '#0a0b0c'; c.beginPath(); c.arc(f.x, f.y, f.r, 0, TAU); c.fill();
-  }
   // case fan frames
   for (const id of ['fan', 'fan2']) {
     const p = part(id);
@@ -335,13 +331,51 @@ function drawBoard() {
     c.fillStyle = '#1b1d20'; rect(c, p.x, p.y, p.w, p.h, 20); c.fill();
     c.fillStyle = '#9aa0a6'; for (const [dx, dy] of [[18, 18], [p.w - 18, 18], [18, p.h - 18], [p.w - 18, p.h - 18]]) { c.beginPath(); c.arc(p.x + dx, p.y + dy, 6, 0, TAU); c.fill(); }
   }
+  // fan rings (blades animate)
+  for (const f of FANS) {
+    c.fillStyle = 'rgba(0,0,0,.55)'; c.beginPath(); c.arc(f.x + 4, f.y + 6, f.r + 10, 0, TAU); c.fill();
+    c.fillStyle = '#16181b'; c.beginPath(); c.arc(f.x, f.y, f.r + 8, 0, TAU); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#0a0b0c'; c.beginPath(); c.arc(f.x, f.y, f.r, 0, TAU); c.fill();
+  }
 
+  // Fins inside the shroud show through the gaps between the blades.
+  for (const f of FANS) {
+    c.save(); c.beginPath(); c.arc(f.x, f.y, f.r - 2, 0, TAU); c.clip();
+    for (let i = -f.r; i < f.r; i += 5) {
+      c.fillStyle = f.kind === 'gpu' ? '#35383b' : '#191e21';
+      c.fillRect(f.x + i, f.y - f.r, 1.6, f.r * 2);
+    }
+    c.restore();
+  }
+  for (const p of [gp, io, part('fan'), part('fan2')]) {
+    for (const x of [p.x + 17, p.x + p.w - 17]) for (const y of [p.y + 17, p.y + p.h - 17]) {
+      c.fillStyle = '#090b0d'; c.beginPath(); c.arc(x + 1, y + 2, 8, 0, TAU); c.fill();
+      c.fillStyle = metal(c, x - 6, y - 6, 12, 12); c.beginPath(); c.arc(x, y, 6, 0, TAU); c.fill();
+      c.fillStyle = '#202328'; c.fillRect(x - 4, y - 1, 8, 2); c.fillRect(x - 1, y - 4, 2, 8);
+    }
+  }
   // small SMD parts scattered on empty board
   for (let i = 0; i < 260; i++) {
     const x = rr(0, BW), y = rr(0, BH);
     if (PARTS.some(p => x > p.x - 30 && x < p.x + p.w + 30 && y > p.y - 30 && y < p.y + p.h + 30)) continue;
     if (rnd() < 0.5) { c.fillStyle = '#1d1a17'; c.fillRect(x, y, 10, 5); c.fillStyle = 'rgba(200,195,185,.6)'; c.fillRect(x, y, 2, 5); c.fillRect(x + 8, y, 2, 5); }
     else chip(c, x, y, rr(14, 30), rr(10, 22));
+  }
+  // Plated vias and soldered resistor banks along the free edges of the board.
+  for (const [x, y, rows, cols] of [[470, 55, 4, 22], [1340, 220, 14, 7], [1650, 870, 6, 10], [160, 615, 5, 12]]) {
+    for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+      const u = x + col * 20, v = y + row * 16;
+      if (col % 4 === 0 || row === 0) {
+        c.strokeStyle = '#be985a99'; c.lineWidth = 1.2;
+        c.beginPath(); c.arc(u, v, 2.6, 0, TAU); c.stroke();
+        c.fillStyle = '#04110e'; c.fill();
+      } else {
+        c.fillStyle = metal(c, u, v, 12, 6, .88); c.fillRect(u, v, 12, 6);
+        c.fillStyle = row % 3 ? '#25252b' : '#81633d'; c.fillRect(u + 2, v, 8, 6);
+        c.fillStyle = '#0006'; c.fillRect(u, v + 6, 13, 2);
+      }
+    }
   }
   // silkscreen
   text(c, 'GW-X990 EXTREME MOTHERBOARD  REV 2.0', 1050, 1060, 13);
@@ -355,9 +389,12 @@ let live = null;
 const level = { cpu: 0.3, gpu: 0.2, mem: 0.3, net: 0.1, power: 0.25 }, target = { ...level };
 window.livelySystemInformation = json => {
   const d = typeof json === 'string' ? JSON.parse(json) : json;
+  if (!d || !(d.TotalRam > 0) || ![d.CurrentCpu, d.CurrentGpu3D, d.CurrentRamAvail,
+    d.CurrentNetDown, d.CurrentNetUp].every(Number.isFinite)) return;
   live = d;
-  target.cpu = d.CurrentCpu / 100;
-  target.gpu = d.CurrentGpu3D / 100;
+  if (hover) tipInfo.textContent = info(hover);
+  target.cpu = Math.max(0, Math.min(1, d.CurrentCpu / 100));
+  target.gpu = Math.max(0, Math.min(1, d.CurrentGpu3D / 100));
   target.mem = Math.min(1, target.cpu * 0.7 + (1 - d.CurrentRamAvail / d.TotalRam) * 0.3);
   // 10 MB/s or more is a full bus.
   target.net = Math.min(1, Math.log10(1 + (d.CurrentNetDown + d.CurrentNetUp) / 1024) / 4);
@@ -421,7 +458,10 @@ function drawFan(f, time) {
   for (let i = 0; i < f.blades; i++) {
     const a = i * TAU / f.blades;
     const g = ctx.createLinearGradient(...P(r0, a), ...P(r, a + sweep));
-    g.addColorStop(0, '#3a3f46'); g.addColorStop(1, '#5d646d');
+    const shine = 0.5 + 0.5 * Math.cos(a + f.a + 2.2);
+    g.addColorStop(0, '#14171c'); g.addColorStop(0.45, '#353d46');
+    g.addColorStop(0.76, 'hsl(212,10%,' + (25 + shine * 23) + '%)');
+    g.addColorStop(1, '#24292f');
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(...P(r0, a));
@@ -434,7 +474,7 @@ function drawFan(f, time) {
   }
   ctx.restore();
   // hub
-  ctx.fillStyle = '#202328'; ctx.beginPath(); ctx.arc(f.x, f.y, r * 0.26, 0, TAU); ctx.fill();
+  ctx.fillStyle = metal(ctx, f.x - r * .26, f.y - r * .26, r * .52, r * .52, .46); ctx.beginPath(); ctx.arc(f.x, f.y, r * 0.28, 0, TAU); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(f.x - r * 0.05, f.y - r * 0.05, r * 0.18, 0, TAU); ctx.fill();
   if (S.rgb) {
     ctx.strokeStyle = rgbColor(f.x * 0.2, time); ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
@@ -521,7 +561,7 @@ function finish(dt) {
   ctx.fillStyle = ctx.createPattern(grain, 'repeat'); ctx.fillRect(gx, gy, W, H); ctx.restore();
 }
 
-let hover = null, last = performance.now(), time = 0;
+let pointer = null, hover = null, last = performance.now(), time = 0;
 const spawnAcc = Object.fromEntries(KINDS.map(k => [k, 0]));
 function frame(now) {
   requestAnimationFrame(frame);
@@ -603,29 +643,44 @@ function frame(now) {
 
   // highlight the part under the mouse
   ctx.setTransform(scale * DPR, 0, 0, scale * DPR, (ox + cam.x) * DPR, (oy + cam.y) * DPR);
-  if (hover && S.labels) {
+  updateHover();
+  if (hover) {
     ctx.strokeStyle = 'rgba(78,242,255,.9)'; ctx.lineWidth = 2; ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 16;
-    ctx.beginPath(); ctx.roundRect(hover.x - 8, hover.y - 8, hover.w + 16, hover.h + 16, 10); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(hover.x, hover.y, hover.w, hover.h, 10); ctx.stroke();
     ctx.shadowBlur = 0;
   }
 }
 
 // ---------- Mouse: hover a part for its name, click to send a burst of data ----------
-function partAt(e) {
-  const x = (e.clientX - ox - cam.x) / scale, y = (e.clientY - oy - cam.y) / scale;
-  return PARTS.find(p => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) || null;
+// Invert the same camera translation and scale used to draw this frame. A stationary
+// pointer can cross a part's edge as the camera moves underneath it.
+function boardPoint(e) {
+  return { x: (e.clientX - ox - cam.x) / scale, y: (e.clientY - oy - cam.y) / scale };
 }
-window.addEventListener('pointermove', e => {
-  hover = partAt(e);
-  if (hover && S.labels) {
+function updateHover() {
+  let next = null;
+  if (pointer && S.labels) {
+    const { x, y } = boardPoint(pointer);
+    next = PARTS.find(p => x >= p.x && x < p.x + p.w && y >= p.y && y < p.y + p.h) || null;
+  }
+  if (next === hover) return;
+  hover = next;
+  tip.style.opacity = hover ? 1 : 0;
+  if (hover) {
     tipName.textContent = hover.name;
     tipInfo.textContent = info(hover);
-    tip.style.left = Math.min(e.clientX + 18, W - 300) + 'px'; tip.style.top = Math.min(e.clientY + 18, H - 80) + 'px';
-    tip.style.opacity = 1;
-  } else tip.style.opacity = 0;
+  }
+}
+window.addEventListener('pointermove', e => {
+  pointer = e;
+  tip.style.left = Math.max(0, Math.min(e.clientX + 18, W - 300)) + 'px';
+  tip.style.top = Math.max(0, Math.min(e.clientY + 18, H - 90)) + 'px';
 });
+function leave() { pointer = null; updateHover(); }
+document.addEventListener('pointerleave', leave);
+window.addEventListener('blur', leave);
 window.addEventListener('pointerdown', e => {
-  const x = (e.clientX - ox - cam.x) / scale, y = (e.clientY - oy - cam.y) / scale;
+  const { x, y } = boardPoint(e);
   const near = traces.filter(t => t.pts.some(([px, py]) => Math.hypot(px - x, py - y) < 260));
   for (const t of near.length ? near : traces) if (rnd() < 0.6) spawnPulse(t, true);
 });
@@ -656,7 +711,7 @@ window.livelyPropertyListener = (name, val) => {
     case 'rainbow': S.rainbow = !!val; break;
     case 'rgbColor': S.hue = hueOf(val); break;
     case 'cinema': S.cinema = !!val; break;
-    case 'labels': S.labels = !!val; if (!val) tip.style.opacity = 0; break;
+    case 'labels': S.labels = !!val; updateHover(); break;
   }
 };
 

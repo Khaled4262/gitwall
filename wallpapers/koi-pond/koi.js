@@ -1,4 +1,4 @@
-// Koi Pond: koi in clear blue water, with lily pads, petals, ripples and light, on one canvas.
+// Koi Pond: koi in clear jade water, with lily pads, petals, ripples and light, on one canvas.
 // gitwall (or Lively) passes the settings in LivelyProperties.json to livelyPropertyListener.
 'use strict';
 (() => {
@@ -45,16 +45,30 @@
     bed.width = W; bed.height = H;
     const b = bed.getContext('2d'), r = seeded(7);
     const g = b.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, '#d4f3f7'); g.addColorStop(0.5, '#bdebf3'); g.addColorStop(1, '#a6e2ef');
+    g.addColorStop(0, '#a2c6ae'); g.addColorStop(0.5, '#739e8d'); g.addColorStop(1, '#315f62');
     b.fillStyle = g; b.fillRect(0, 0, W, H);
+    // A mottled sand bed, with gravel gathered along the banks.
+    for (let i = 0; i < 160; i++) {
+      const x = W * r(), y = H * r(), size = base * (.04 + .23 * r());
+      const sand = b.createRadialGradient(x, y, 0, x, y, size);
+      sand.addColorStop(0, r() > .45 ? '#052d28a0' : '#d3ae7140');
+      sand.addColorStop(1, '#17433400');
+      b.fillStyle = sand; b.fillRect(x - size, y - size, size * 2, size * 2);
+    }
     const tones = [[210, 200, 178], [188, 180, 164], [160, 168, 170], [225, 218, 200], [140, 150, 156], [176, 160, 140]];
-    for (let i = (W * H) / 2600; i > 0; i--) {
-      const rad = r() ** 2.6 * 11 + 2, [cr, cg, cb] = tones[(r() * tones.length) | 0], k = 0.6 + r() * 0.45;
-      b.setTransform(1, 0, 0, 1, r() * W, r() * H);
-      b.rotate(r() * TAU); b.scale(1, 0.6 + r() * 0.35);
+    for (let i = Math.min(6500, W * H / 430); i > 0; i--) {
+      const rad = r() ** 3 * 12 + 1.2, [cr, cg, cb] = tones[(r() * tones.length) | 0], k = 0.6 + r() * 0.45;
+      const x = r() * W, bank = .18 + Math.sin(x / W * 8) * .12;
+      const y = H * (r() < .4 ? r() : r() < .5 ? r() ** 2 * bank : 1 - r() ** 2 * (.38 - bank));
+      b.setTransform(1, 0, 0, 1, x, y);
+      const shadow = b.createRadialGradient(rad * .3, rad * .45, 0, rad * .3, rad * .45, rad * 1.32);
+      shadow.addColorStop(0, '#001c21ac'); shadow.addColorStop(1, '#001c2100');
+      b.fillStyle = shadow; b.fillRect(-rad * 1.1, -rad, rad * 3, rad * 3);
+      const tilt = r() * TAU;
+      b.rotate(tilt); b.scale(1, 0.55 + r() * 0.42);
       b.fillStyle = 'rgba(0,40,90,0.12)';
       b.beginPath(); b.arc(0, 0, rad, 0, TAU); b.fill();
-      const pg = b.createRadialGradient(-rad * 0.35, -rad * 0.35, rad * 0.1, 0, 0, rad);
+      const pg = b.createRadialGradient(-rad * .4 * Math.cos(.8 - tilt), -rad * .4 * Math.sin(.8 - tilt), rad * 0.1, 0, 0, rad);
       pg.addColorStop(0, `rgb(${cr * k + 30},${cg * k + 30},${cb * k + 30})`);
       pg.addColorStop(1, `rgb(${cr * k * 0.7},${cg * k * 0.7},${cb * k * 0.7})`);
       b.fillStyle = pg;
@@ -64,17 +78,17 @@
     // fine sand grain from one small repeating tile
     const tile = document.createElement('canvas'); tile.width = tile.height = 96;
     const t = tile.getContext('2d');
-    for (let i = 0; i < 230; i++) {
+    for (let i = 0; i < 2400; i++) {
       t.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.10)' : 'rgba(0,40,80,0.08)';
       t.fillRect(r() * 96, r() * 96, 1.2, 1.2);
     }
     b.fillStyle = b.createPattern(tile, 'repeat'); b.fillRect(0, 0, W, H);
-    // clear blue water over the floor, deeper in places
-    b.fillStyle = 'rgba(0,178,228,0.42)'; b.fillRect(0, 0, W, H);
+    // clear jade water over the floor, deeper in places
+    b.fillStyle = 'rgba(0,74,85,0.48)'; b.fillRect(0, 0, W, H);
     for (let i = 0; i < 18; i++) {
       const x = r() * W, y = r() * H, rad = 80 + r() * 180;
       const ag = b.createRadialGradient(x, y, 0, x, y, rad);
-      ag.addColorStop(0, 'rgba(0,140,210,0.14)'); ag.addColorStop(1, 'rgba(0,140,210,0)');
+      ag.addColorStop(0, 'rgba(0,51,57,0.14)'); ag.addColorStop(1, 'rgba(0,51,57,0)');
       b.fillStyle = ag; b.fillRect(x - rad, y - rad, rad * 2, rad * 2);
     }
   }
@@ -82,7 +96,7 @@
   // Light focused by the waves: a repeating tile, drawn twice drifting different ways.
   const CAUSTIC_TILE = 256;
   // scale of the tile, drift in pixels per second, strength
-  const CAUSTIC_LAYERS = [[2.2, 9, 5, 0.22], [1.7, -7, 8, 0.16]];
+  const CAUSTIC_LAYERS = [[2.2, 9, 5, 0.145], [1.7, -7, 8, 0.085]];
   function causticPattern() {
     const n = CAUSTIC_TILE, tile = document.createElement('canvas');
     tile.width = tile.height = n;
@@ -91,9 +105,22 @@
       const v = (y / n) * TAU;
       for (let x = 0; x < n; x++, i += 4) {
         const u = (x / n) * TAU;
-        const s = (Math.sin(u + 1.4 * Math.sin(v)) + Math.sin(v - 1.2 * Math.sin(u)) + Math.sin(u - v + Math.sin(u + v))) / 3;
-        const l = Math.max(0, 1 - Math.abs(s) * 4.5);
-        d[i] = 235; d[i + 1] = 250; d[i + 2] = 255; d[i + 3] = l ** 4 * 255;
+        // Distance to the two nearest wave centres. Wrap them at the tile boundary.
+        const px = u * 6 / TAU + .19 * Math.sin(v * 4 + Math.sin(u * 3)) + .06 * Math.cos(7 * u + 3 * v);
+        const py = v * 6 / TAU + .23 * Math.sin(u * 3 - Math.cos(2 * v)) + .08 * Math.cos(6 * v - u);
+        let first = Infinity, second = Infinity;
+        for (let a = Math.floor(px) - 1; a <= Math.floor(px) + 1; a++) {
+          for (let b = Math.floor(py) - 1; b <= Math.floor(py) + 1; b++) {
+            const cellX = (a + 6) % 6, cellY = (b + 6) % 6;
+            const dx = px - a - .5 - .34 * Math.sin(cellX * 17 + cellY * 31);
+            const dy = py - b - .5 - .34 * Math.cos(cellX * 13 - cellY * 7);
+            const d = dx * dx + dy * dy;
+            if (d < first) { second = first; first = d; }
+            else if (d < second) second = d;
+          }
+        }
+        const l = 1 / (1 + 150 * (second - first) ** 2);
+        d[i] = 235; d[i + 1] = 250; d[i + 2] = 255; d[i + 3] = l * 218;
       }
     }
     t.putImageData(img, 0, 0);
@@ -253,7 +280,16 @@
       c.beginPath();
       for (let i = -5; i <= 5; i++) { const [x, y] = tip((i / 5) * TAIL_SPREAD, 0.9); c.moveTo(0, 0); c.lineTo(x, y); }
       c.stroke();
-      fins.forEach((p, i) => { at(p, row / 2); c.fill(finPaths[i]); });
+      fins.forEach((p, i) => {
+        at(p, row / 2); c.fill(finPaths[i]);
+        c.save(); c.clip(finPaths[i]);
+        c.strokeStyle = 'rgba(119,74,42,.33)'; c.lineWidth = .65;
+        for (let ray = -6; ray <= 6; ray++) {
+          c.beginPath(); c.moveTo(0, 0);
+          c.quadraticCurveTo(p.w * .55, p.h * ray * .022, p.w, p.h * ray * .1); c.stroke();
+        }
+        c.restore();
+      });
 
       // body: colour, patches, scales and shading inside the outline
       at(body, row / 2);
@@ -268,7 +304,18 @@
       }
       const scales = c.createPattern(scaleTile, 'repeat');
       scales.setTransform(new DOMMatrix([len / 190, 0, 0, len / 190, 0, 0]));
-      c.fillStyle = scales; c.fill(outline);
+      c.fillStyle = scales; c.fillRect(2.5 * sp, -w, len, 2 * w);
+      const flank = c.createLinearGradient(0, -w, 0, w);
+      flank.addColorStop(0, '#052b3a99'); flank.addColorStop(.27, '#ffefcb20');
+      flank.addColorStop(.39, '#fffbe743'); flank.addColorStop(.53, '#ffffff00');
+      flank.addColorStop(.76, '#44271330'); flank.addColorStop(1, '#022a42bf');
+      c.fillStyle = flank; c.fill(outline);
+      const sparkle = seeded(Math.round(this.size * 10000));
+      for (let i = 0; i < 120; i++) {
+        const x = (3 + sparkle() * 10) * sp, y = (sparkle() - .68) * w;
+        c.fillStyle = 'rgba(255,249,215,' + sparkle() * .46 + ')';
+        c.beginPath(); c.ellipse(x, y, w * .055, w * .026, -.45, 0, TAU); c.fill();
+      }
       c.lineCap = 'round';
       const spine = end => { c.beginPath(); c.moveTo(sp, 0); c.lineTo(end * sp, 0); };
       if (v.sheen) { spine(NSEG * 0.72); c.strokeStyle = 'rgba(255,255,235,0.3)'; c.lineWidth = w * 0.55; c.stroke(); }
@@ -280,7 +327,7 @@
       c.beginPath(); c.arc(g, 0, hw(3) * 0.95, Math.PI + 0.9, Math.PI + 2); c.stroke();
       c.beginPath(); c.arc(g, 0, hw(3) * 0.95, Math.PI - 0.9, Math.PI - 2, true); c.stroke();
       // deeper koi look bluer
-      c.fillStyle = `rgba(20,160,220,${(this.depth * 0.35).toFixed(3)})`; c.fill(outline);
+      c.fillStyle = `rgba(13,96,107,${(this.depth * 0.35).toFixed(3)})`; c.fill(outline);
       c.restore();
       // dorsal fin: a thin ridge along the back
       c.strokeStyle = v.fin; c.lineWidth = w * 0.2; c.lineCap = 'round';
@@ -422,7 +469,11 @@
   function drawPad(p) {
     const r = (p.r = p.size * base), rnd = seeded(p.seed), px = Math.ceil((r + 6) * 2 * DPR);
     const shape = (p.shape = new Path2D());
-    shape.moveTo(0, 0); shape.arc(0, 0, r, p.notch / 2, TAU - p.notch / 2); shape.closePath();
+    shape.moveTo(0, 0); for (let n = 0; n <= 160; n++) {
+      const a = p.notch / 2 + n * (TAU - p.notch) / 160;
+      const edge = r * (1 + .032 * Math.sin(7 * a) + .017 * Math.cos(15 * a) + rnd() * .018);
+      shape.lineTo(Math.cos(a) * edge, Math.sin(a) * edge);
+    } shape.closePath();
     const cv = (p.sprite = document.createElement('canvas'));
     cv.width = cv.height = px;
     const c = cv.getContext('2d');
@@ -442,6 +493,15 @@
       const a = rnd() * TAU, d = (0.3 + rnd() * 0.65) * r, s = 1 + rnd() * (r * 0.08 - 1);
       c.fillStyle = `rgba(${120 + rnd() * 50 | 0},${110 + rnd() * 30 | 0},50,0.25)`;
       c.beginPath(); c.arc(Math.cos(a) * d, Math.sin(a) * d, s, 0, TAU); c.fill();
+    }
+    // Small droplets catch the sky on one side and focus light on the opposite rim.
+    for (let i = 0; i < 10; i++) {
+      const a = rnd() * TAU, d = rnd() * r * .84, x = Math.cos(a) * d, y = Math.sin(a) * d;
+      const s = r * (.018 + .065 * rnd() ** 2);
+      const drop = c.createLinearGradient(x, y - s, x, y + s);
+      drop.addColorStop(0, '#08261fb0'); drop.addColorStop(.52, '#25463460'); drop.addColorStop(1, '#dbff9da8');
+      c.fillStyle = drop; c.beginPath(); c.arc(x, y, s, 0, TAU); c.fill();
+      c.fillStyle = '#fffde2ce'; c.beginPath(); c.arc(x - s * .3, y - s * .42, s * .22, 0, TAU); c.fill();
     }
     c.restore();
     c.strokeStyle = `hsla(${p.hue},45%,55%,0.55)`; c.lineWidth = 1.5; c.stroke(shape);
@@ -550,9 +610,9 @@
     for (const p of pads) drawPad(p);
     scaleTile = drawScaleTile();
     for (const k of fish) k.dress();
-    // the water's light blue tint, with a slightly darker rim: one pass over the whole pond
+    // the water's jade tint, with a slightly darker rim: one pass over the whole pond
     surface = ctx.createRadialGradient(W / 2, H / 2, base * 0.5, W / 2, H / 2, Math.hypot(W, H) * 0.6);
-    surface.addColorStop(0, 'rgba(60,210,240,0.06)'); surface.addColorStop(1, 'rgba(21,152,201,0.154)');
+    surface.addColorStop(0, 'rgba(128,217,205,0.035)'); surface.addColorStop(1, 'rgba(1,30,35,0.58)');
     stale = false;
   }
   canvas.addEventListener('contextrestored', () => { stale = true; });
