@@ -4,7 +4,7 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.1.3] - 2026-12-21
+## [0.1.2] - 2026-12-21
 
 ### Added
 
