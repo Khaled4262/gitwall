@@ -4,6 +4,19 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-21
+
+### Changed
+
+- The interactive tour highlights controls as you try them and adapts to your monitor setup. Choose **Take a tour** to replay it.
+- Koi Pond, Vinyl and Inside the Machine have more detailed visuals and updated previews.
+
+### Fixed
+
+- Inside the Machine now highlights the component under the pointer as the camera moves, including on displays with Windows scaling enabled.
+- Importing a wallpaper ZIP preserves neighboring folders with similar names.
+- If gitwall cannot read all of a wallpaper's files, it no longer reuses the wallpaper's saved permissions.
+
 ## [0.1.2] - 2026-12-21
 
 ### Added
