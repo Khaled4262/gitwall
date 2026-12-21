@@ -21,6 +21,9 @@ calendar.json
 *.webm
 *.wmv
 
+# Claude Code's local files (the tracked .claude/settings.json stays tracked)
+.claude/
+
 # OS and editor files
 Thumbs.db
 desktop.ini
