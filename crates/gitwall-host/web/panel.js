@@ -47,9 +47,10 @@ on($('side'), 'click', e => {
   if (b && b.dataset.press) send({cmd: 'prop', id: side.w.id, key: side.keys[+b.dataset.press], value: true, once: true});
   else if (b && b.dataset.reset) send({cmd: 'reset', id: side.w.id});
 });
-// Esc closes the command box, or else the open section.
+// Esc closes the command box, or else a document, or else the open section. The tour waits for its button.
 on(document, 'keydown', e => {
-  if (e.key !== 'Escape' || !$('palette').hidden) return;
+  if (e.key !== 'Escape' || !$('palette').hidden || !$('tour').hidden) return;
+  if (!$('doc').hidden) { $('doc').hidden = true; return; }
   const open = document.querySelector('details[open]');
   if (open) { open.open = false; open.querySelector('summary').focus(); }
 });
