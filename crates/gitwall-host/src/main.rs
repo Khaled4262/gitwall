@@ -3,18 +3,22 @@
 mod app;
 mod audio;
 mod bench;
+mod browser;
 mod calendar;
 mod clock;
 mod config;
 mod consent;
 mod desktop;
 mod feeds;
+mod hash;
 mod input;
 mod layer;
 mod library;
 mod native;
 mod picture;
 mod system;
+mod unzip;
+mod wic;
 
 use app::{App, Event, VERSION};
 use std::path::PathBuf;

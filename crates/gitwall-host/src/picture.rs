@@ -4,14 +4,15 @@
 //! the bitmap. (A plain painted window would stay invisible: since Windows 11 24H2 the desktop
 //! window it sits in has no surface for such painting.)
 use crate::clock::{self, Cards, Stamp};
+use crate::desktop::{bitmap_info, def_proc};
 use std::path::Path;
-use windows::Win32::Foundation::{COLORREF, GENERIC_READ, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, w};
+use windows::core::w;
 
 pub struct Picture {
     /// The layered window that shows the bitmap, inside the wallpaper's window.
@@ -31,25 +32,14 @@ pub struct Picture {
 
 impl Picture {
     pub fn show(parent: HWND, width: i32, height: i32, file: &Path, brightness: f32) -> Result<Picture, String> {
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let info = bitmap_info(width, height);
         let mut bits = std::ptr::null_mut();
         let bitmap = unsafe { CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) }
             .map_err(|e| format!("no memory for the picture: {}", e.message()))?;
         let hwnd = unsafe {
             let instance = GetModuleHandleW(None).unwrap_or_default().into();
             let class = WNDCLASSW {
-                lpfnWndProc: Some(window_proc),
+                lpfnWndProc: Some(def_proc),
                 hInstance: instance,
                 lpszClassName: w!("gitwallPicture"),
                 ..Default::default()
@@ -125,22 +115,7 @@ impl Picture {
         let (w, h) = (self.width as u32, self.height as u32);
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            let decoder = wic.CreateDecoderFromFilename(
-                &HSTRING::from(self.file.as_os_str()),
-                None,
-                GENERIC_READ,
-                WICDecodeMetadataCacheOnDemand,
-            )?;
-            let converter = wic.CreateFormatConverter()?;
-            converter.Initialize(
-                &decoder.GetFrame(0)?,
-                &GUID_WICPixelFormat32bppBGR,
-                WICBitmapDitherTypeNone,
-                None,
-                0.0,
-                WICBitmapPaletteTypeCustom,
-            )?;
+            let (wic, converter) = crate::wic::open(&self.file, &GUID_WICPixelFormat32bppBGR)?;
             let (mut iw, mut ih) = (0, 0);
             converter.GetSize(&mut iw, &mut ih)?;
             let scale = (w as f64 / iw.max(1) as f64).max(h as f64 / ih.max(1) as f64);
@@ -229,8 +204,4 @@ impl Drop for Picture {
             let _ = DeleteObject(self.bitmap.into());
         }
     }
-}
-
-unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }

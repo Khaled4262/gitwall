@@ -108,19 +108,9 @@ impl Shader {
         if failed || !errors.is_empty() {
             return Err(if errors.is_empty() { "The shader could not be compiled.".into() } else { errors });
         }
-        let globals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("globals"),
-            size: size_of::<Globals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let globals = gpu.uniform_buffer("globals", size_of::<Globals>() as u64);
         let (offsets, size) = layout(&settings);
-        let settings_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("settings"),
-            size: size as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let settings_buffer = gpu.uniform_buffer("settings", size as u64);
         let uniform = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,

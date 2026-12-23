@@ -7,8 +7,6 @@
 //! which the app scales to cover each monitor. Angles are degrees, clockwise.
 mod json;
 
-pub use json::PARTICLES;
-
 use json::{Blend, EmitterDef, LayerDef, MusicDef, SceneDef};
 use std::f32::consts::TAU;
 
@@ -424,7 +422,7 @@ mod tests {
         assert!(scene.size.iter().all(|v| (1.0..=16384.0).contains(v)));
         for _ in 0..20 {
             let quads = scene.step(0.1, Some([1e30, -1e30]), &[1.0; 128]);
-            assert!(quads.len() <= PARTICLES + 1);
+            assert!(quads.len() <= json::PARTICLES + 1);
             let numbers = |q: &Quad| {
                 [q.center, q.size].into_iter().flatten().chain(q.color).chain([q.rotation]).collect::<Vec<_>>()
             };
