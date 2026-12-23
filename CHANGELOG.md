@@ -4,6 +4,25 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- The control panel shows a working model of your displays, to scale and where they stand. The clock, calendar, desktop icons, brightness and pause show on it as they do on your desktop, and the panel takes its light and color from the wallpapers playing on it.
+- Drag a wallpaper onto a display in the model to play it there.
+- A dot below the frame rate moves at the rate you choose, so you can see the difference before you keep it.
+
+### Changed
+
+- The control panel is new: wider, with its own title bar, and with settings under **Wallpaper**, **Desktop**, **Power** and **App**.
+- Controls, messages, the tray menu and the guided tour have clearer names and words. For example, **Add files** is now **Add wallpaper**, **Change wallpaper** is **Rotate wallpapers**, and **Hold to delete** is **Hold to uninstall**.
+- **Quit gitwall** takes one click instead of a hold. Uninstalling still takes a hold.
+- The app icon is new: a display lighting up a dark wall.
+- Problems with a wallpaper show inside the panel instead of in a message box.
+- The question about live data names each kind the way the panel's switches do.
+
+### Fixed
+
+- Choosing a display in the panel no longer turns the other displays off, so each display can have a wallpaper of its own.
+
 ## [0.1.3] - 2026-12-21
 
 ### Changed

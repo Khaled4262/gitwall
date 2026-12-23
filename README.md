@@ -21,18 +21,22 @@ gitwall plays shaders, animated scenes, web pages, videos and pictures behind yo
 
 Requires the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 include. To update, run the new `gitwall.exe`: it replaces the running copy. To verify a download, run `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall`.
 
-![The control panel in its dark theme](docs/screenshots/panel-dark.png)
-*Figure: the control panel, with the wallpaper list, display buttons and settings.*
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/panel-light.png">
+  <img alt="The control panel: a model of two displays lighting the wall around them, the wallpapers below and the settings beside" src="docs/screenshots/panel-dark.png">
+</picture>
 
-- The first time you start gitwall, a guided tour highlights controls you can try. Press **Esc** to leave or choose **Take a tour** below the wallpapers to replay it.
-- **All displays** shows a wallpaper on every monitor. **Display 1**, **Display 2** and so on show it on that display alone.
-- Drop files on the panel, or click **Add files**, to add your own: `.wgsl`, `scene.json`, web pages, videos, pictures, `.url` shortcuts and Lively Wallpaper `.zip` files.
-- **Ctrl K** opens a command box that runs everything in the panel from the keyboard.
+*Figure: the control panel. The model shows your own displays, lit by the wallpaper on each.*
 
-![The Ctrl K command box listing panel commands](docs/screenshots/command-box.png)
-*Figure: Ctrl K, typing narrows the list and Enter runs the command.*
+- The first time you start gitwall, a guided tour shows you around, and you can try each control as it comes up. Press **Esc** to leave, and start it again from **App > Guided tour**.
+- Click a wallpaper to play it on every display. To give one display its own, click that display in the model first, or drag a wallpaper onto it. **Only on Display 1** turns the others off, and **All displays** selects them all again.
+- Drop files on the panel, or click **Add wallpaper**, to add your own: `.wgsl`, `scene.json`, web pages, videos, pictures, `.url` shortcuts and Lively Wallpaper `.zip` files.
+- **Ctrl K** searches every wallpaper, setting and action, all from the keyboard.
 
-- **Hold to quit** stops gitwall and keeps your desktop shortcut. **More > Hold to delete** removes gitwall's shortcuts, start with Windows and data (`%LOCALAPPDATA%\gitwall`), then you delete the folder.
+![Search open over the panel, listing wallpapers and actions](docs/screenshots/search.png)
+*Figure: Ctrl K. Type to narrow the list, and press Enter to run the choice.*
+
+- Closing the panel leaves your wallpapers playing. **App > Quit gitwall** stops them. **App > Hold to uninstall** removes gitwall's shortcuts, start with Windows and data (`%LOCALAPPDATA%\gitwall`), then you delete the folder.
 
 Built in: **Koi Pond** (fish that swim away from your mouse), **Inside the Machine** (a PC motherboard that reacts to your CPU, graphics card, memory and network use) and **Vinyl** (a record player that shows the song playing in any app, with a knob for the PC's volume once you allow it).
 
@@ -78,10 +82,10 @@ There are no environment variables. Settings are in the panel and saved to `gitw
 | Brightness | 100% |
 | Desktop icons | on |
 | Clock, Calendar | off |
-| Wallpaper reacts to the mouse | on |
-| Change wallpaper (Off, 1, 3 or 24 hours) | Off |
-| Pause behind full-screen apps, Pause on battery | on |
-| Theme (follows Windows until you press the theme button) | auto |
+| Mouse interaction | on |
+| Rotate wallpapers (Off, Hourly, 3 hours or Daily) | Off |
+| Pause when covered, Pause on battery | on |
+| Theme (System, Light or Dark) | System |
 
 The calendar reads `calendar.json` next to the exe. gitwall draws the events itself, so wallpapers never see them:
 
@@ -126,4 +130,4 @@ Work on a branch, keep commits small, and open a pull request against `main`. [C
 
 ## License
 
-[MIT](LICENSE). The panel's **More > Privacy and terms** shows the privacy policy, terms, this license and the dependencies' licenses from inside the exe, with no internet.
+[MIT](LICENSE). The panel's **App** tab shows the privacy policy, terms, this license and the dependencies' licenses from inside the exe, with no internet.

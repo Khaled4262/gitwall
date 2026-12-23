@@ -19,8 +19,8 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
-use tao::platform::windows::IconExtWindows;
-use tao::window::{Icon, Window, WindowBuilder, WindowId};
+use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+use tao::window::{Icon, Theme, Window, WindowBuilder, WindowId};
 use tray_icon::menu::{CheckMenuItem, MenuId};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use wry::{
@@ -834,23 +834,28 @@ impl App {
             }
             return;
         }
-        let (w, h) = (400.0, 660.0);
+        // The page draws its own title bar, so that the light of the wallpapers reaches the edges.
+        let (mut w, mut h) = (960.0, 640.0);
         let mut builder = WindowBuilder::new()
             .with_title("gitwall")
             .with_resizable(false)
-            .with_inner_size(LogicalSize::new(w, h))
+            .with_maximizable(false)
+            .with_decorations(false)
+            .with_undecorated_shadow(true)
             .with_window_icon(Icon::from_resource(1, None).ok());
         if let Some(m) = target.primary_monitor() {
             let (sf, pos, size) = (m.scale_factor(), m.position(), m.size());
+            (w, h) = (f64::min(w, size.width as f64 / sf - 48.0), f64::min(h, size.height as f64 / sf - 90.0));
             let x = pos.x as f64 + size.width as f64 - (w + 24.0) * sf;
-            let y = (pos.y as f64 + size.height as f64 - (h + 90.0) * sf).max(pos.y as f64);
+            let y = pos.y as f64 + size.height as f64 - (h + 72.0) * sf;
             builder = builder.with_position(PhysicalPosition::new(x, y));
         }
-        let Ok(window) = builder.build(target) else { return };
+        let Ok(window) = builder.with_inner_size(LogicalSize::new(w, h)).build(target) else { return };
+        let dark = self.cfg.theme == "dark" || (self.cfg.theme == "auto" && window.theme() == Theme::Dark);
         let Some(builder) = self.builder(false) else { return };
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
         let view = builder
-            .with_background_color((30, 31, 36, 255))
+            .with_background_color(if dark { (11, 12, 14, 255) } else { (230, 232, 235, 255) })
             .with_navigation_handler(|url| url == PANEL)
             // A file dropped on the panel is added to the library, instead of being opened in its place.
             .with_drag_drop_handler(move |e| {
@@ -873,13 +878,11 @@ impl App {
         }
     }
 
-    /// A message box in front of the panel, if it is open.
+    /// Say in the panel what went wrong with something done there.
     fn tell(&self, text: &str) {
-        let mut dialog = rfd::MessageDialog::new().set_title("gitwall").set_description(text);
-        if let Some((w, _)) = &self.panel {
-            dialog = dialog.set_parent(w);
+        if let Some((_, panel)) = &self.panel {
+            let _ = panel.evaluate_script(&format!("notify({})", json!(text)));
         }
-        dialog.show();
     }
 
     /// Send the current state to the control panel.
@@ -889,7 +892,13 @@ impl App {
             .screens
             .iter()
             .enumerate()
-            .map(|(i, s)| json!({ "name": s.monitor.name, "label": format!("Display {}", i + 1), "wallpaper": s.wallpaper }))
+            .map(|(i, s)| {
+                let r = s.monitor.rect;
+                json!({
+                    "name": s.monitor.name, "label": format!("Display {}", i + 1), "wallpaper": s.wallpaper,
+                    "x": r.x, "y": r.y, "w": r.w, "h": r.h, "primary": s.monitor.primary,
+                })
+            })
             .collect();
         let values: Map<String, Value> =
             self.lib.iter().map(|w| (w.id.clone(), Value::Object(self.cfg.values(w)))).collect();
@@ -938,8 +947,7 @@ impl App {
             return;
         }
         let text = format!(
-            "The wallpaper \"{}\" asks to see:\n\n{}\n\nAllow it? You can change this later under Wallpaper \
-             permissions in the gitwall panel.",
+            "\"{}\" asks for:\n\n{}\n\nYou can change this later in gitwall, under Wallpaper > Permissions.",
             w.title,
             consent::describe(w.feeds)
         );
@@ -976,7 +984,9 @@ impl App {
         let files = w.fingerprint();
         if files.is_empty() || self.screens.iter().any(|s| s.wallpaper == id && s.files != files) {
             self.restart(id);
-            self.tell("The wallpaper changed or its files couldn't be verified. Check its permissions again.");
+            self.tell(
+                "This wallpaper's files changed or couldn't be read, so its permissions are off. Check them again.",
+            );
             return;
         }
         let grant = self.cfg.grants.get(id);
@@ -1027,6 +1037,13 @@ impl App {
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
             }
+            "minimize" => {
+                if let Some((w, _)) = &self.panel {
+                    w.set_minimized(true);
+                }
+                return;
+            }
+            "close" => return self.close_panel(),
             "quit" => {
                 let _ = self.proxy.send_event(Event::Signal(system::Signal::Quit));
                 return;
@@ -1077,7 +1094,8 @@ impl App {
     }
 
     fn add_files(&mut self) {
-        let mut dialog = rfd::FileDialog::new().add_filter("Wallpapers", &library::importable());
+        let mut dialog =
+            rfd::FileDialog::new().set_title("Add wallpapers").add_filter("Wallpapers", &library::importable());
         if let Some((w, _)) = &self.panel {
             dialog = dialog.set_parent(w);
         }
@@ -1090,7 +1108,9 @@ impl App {
         for file in files {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             if !file.is_file() || !library::importable().contains(&library::ext(&name).as_str()) {
-                problems.push(format!("{name} isn't a kind of file gitwall can show."));
+                problems.push(format!(
+                    "{name} can't be a wallpaper. Add a video, picture, web page, shader or Lively zip."
+                ));
             } else {
                 match library::import(file) {
                     Ok(id) => added.push(id),

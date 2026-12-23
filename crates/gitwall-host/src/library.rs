@@ -11,7 +11,7 @@ const VIDEO: &[&str] = &["mp4", "webm", "mkv", "mov", "m4v"];
 const IMAGE: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
 const THUMBNAILS: &[&str] = &["preview.jpg", "preview.png", "preview.gif", "thumbnail.jpg"];
 
-/// File types the "Add files" dialog accepts.
+/// File types the "Add wallpaper" dialog accepts.
 pub fn importable() -> Vec<&'static str> {
     [&["zip", "html", "htm", "wgsl"][..], VIDEO, IMAGE].concat()
 }

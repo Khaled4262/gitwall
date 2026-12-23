@@ -4,73 +4,101 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gitwall</title><link rel="stylesheet" href="panel.css"></head><body>
-<main id="page">
-<header class="top"><h1>gitwall <span id="version"></span></h1>
-  <div class="tools">
-    <button id="theme" class="icon" aria-label="Switch theme"><svg viewBox="0 0 24 24" aria-hidden="true"><mask id="bitten"><rect width="24" height="24" fill="#fff"/><circle id="bite" cx="18" cy="7" r="0" fill="#000"/></mask><circle id="sun" cx="12" cy="12" r="5" mask="url(#bitten)"/><path id="rays" d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></button>
-    <button id="paused" class="icon" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="a"/><path class="b"/></svg></button>
-  </div>
+<canvas id="light" width="192" height="128" aria-hidden="true"></canvas>
+<svg id="grain" aria-hidden="true"><filter id="plaster"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#plaster)"/></svg>
+
+<header>
+  <h1>gitwall</h1>
+  <button id="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>Search <kbd>Ctrl K</kbd></button>
+  <button id="minimize" class="icon" aria-label="Minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg></button>
+  <button id="close" class="icon" aria-label="Close panel" title="Close panel (wallpapers keep playing)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button>
 </header>
-<div class="chips" id="displays"></div>
 
-<h2>Wallpaper</h2>
-<section class="panel">
-  <div id="grid"></div>
-  <div class="links"><button id="folder">Open folder</button><button id="startTour">Take a tour</button></div>
-</section>
+<main>
+  <section id="stage" aria-label="Your displays"><div id="desk"></div></section>
 
-<details name="more" id="settingsBox" open><summary>Wallpaper settings</summary><section class="panel">
-  <div class="row stack"><label for="fps">Frame rate <b id="fpsv"></b></label>
-    <div class="dial"><input type="range" id="fps" min="30" max="240" step="1"><div class="marks" id="marks" aria-hidden="true"></div></div></div>
-  <div class="row stack"><label for="brightness">Brightness <b id="brightnessv"></b></label>
-    <div class="dial"><input type="range" id="brightness" min="0.1" max="1" step="0.05"></div></div>
-  <label class="row"><span>Desktop icons</span><input type="checkbox" class="sw opt" id="icons"></label>
-  <label class="row"><span>Clock</span><input type="checkbox" class="sw opt" id="clock"></label>
-  <label class="row"><span>Calendar</span><input type="checkbox" class="sw opt" id="calendar"></label>
-  <div class="row stack"><span>Change wallpaper</span><span class="seg" id="rotate" role="group" aria-label="Change wallpaper"></span></div>
-  <label class="row"><span>Wallpaper reacts to the mouse</span><input type="checkbox" class="sw opt" id="mouse"></label>
-  <div id="sideBox"><h3 id="sideTitle"></h3><div id="side"></div></div>
-</section></details>
-<details name="more"><summary>More</summary><section class="panel">
-  <div id="grantsBox"><h3>Wallpaper permissions</h3><div id="grants"></div></div>
-  <label class="row"><span>Pause behind full-screen apps</span><input type="checkbox" class="sw opt" id="pauseOnCover"></label>
-  <label class="row"><span>Pause on battery</span><input type="checkbox" class="sw opt" id="pauseOnBattery"></label>
-  <label class="row"><span>Start with Windows</span><input type="checkbox" class="sw opt" id="autostart"></label>
-  <div class="row"><span>Shortcut on the desktop</span><button id="desktopShortcut">Add</button></div>
-  <div class="row stack"><span>Privacy and terms</span><span class="seg" id="legal" role="group" aria-label="Privacy and terms">
-    <button data-doc="privacy">Privacy</button><button data-doc="terms">Terms</button><button data-doc="license">MIT license</button><button data-doc="third-party">Third-party</button></span></div>
-  <div class="row"><span>Delete gitwall from this PC</span><button id="remove" class="hold danger">Hold to delete</button></div>
-</section></details>
-<div class="foot">
-  <button id="cmdk">Commands <kbd>Ctrl K</kbd></button>
-  <button id="quit" class="hold danger">Hold to quit</button>
-</div>
+  <section id="now" aria-label="Now showing">
+    <button id="paused"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="a"/><path class="b"/></svg></button>
+    <div class="title"><h2 id="title"></h2><p id="where"></p></div>
+    <button id="only" hidden></button>
+    <button id="all" hidden>All displays</button>
+  </section>
+
+  <section id="shelf" aria-label="Wallpapers">
+    <button id="add" class="card"><span class="pic"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></span><span class="name">Add wallpaper</span></button>
+  </section>
+
+  <aside id="settings" aria-label="Settings">
+    <div id="tabs" role="tablist">
+      <button role="tab" id="tab-wallpaper" aria-controls="wallpaper">Wallpaper</button>
+      <button role="tab" id="tab-desktop" aria-controls="desktop">Desktop</button>
+      <button role="tab" id="tab-power" aria-controls="power">Power</button>
+      <button role="tab" id="tab-app" aria-controls="app">App</button>
+    </div>
+
+    <div role="tabpanel" id="wallpaper" aria-labelledby="tab-wallpaper">
+      <div class="head"><h3 id="ownTitle"></h3><button id="reset" class="quiet">Reset</button></div>
+      <div id="own"></div>
+      <p id="plain" class="hint"></p>
+      <div id="permissions"><h3>Permissions</h3><div id="grants"></div></div>
+    </div>
+
+    <div role="tabpanel" id="desktop" aria-labelledby="tab-desktop">
+      <div class="field"><label for="brightness">Brightness</label><output id="brightness_v"></output>
+        <input type="range" id="brightness" min="0.1" max="1" step="0.05"></div>
+      <div class="field"><span id="rotateName">Rotate wallpapers</span>
+        <div class="seg" id="rotate" role="group" aria-labelledby="rotateName"><button data-v="0">Off</button><button data-v="60">Hourly</button><button data-v="180">3 hours</button><button data-v="1440">Daily</button></div></div>
+      <label class="row"><span>Desktop icons</span><input type="checkbox" class="sw opt" id="icons"></label>
+      <label class="row"><span>Clock</span><input type="checkbox" class="sw opt" id="clock"></label>
+      <label class="row"><span>Calendar<small>Shows events from calendar.json</small></span><input type="checkbox" class="sw opt" id="calendar"></label>
+      <label class="row"><span>Mouse interaction<small>Wallpapers react to your pointer</small></span><input type="checkbox" class="sw opt" id="mouse"></label>
+    </div>
+
+    <div role="tabpanel" id="power" aria-labelledby="tab-power">
+      <div class="field"><label for="fps">Frame rate</label><output id="fps_v"></output>
+        <input type="range" id="fps" min="30" max="240" step="1">
+        <div class="marks" aria-hidden="true"><span>30</span><span>60</span><span>120</span><span>Max</span></div>
+        <div id="sample" aria-hidden="true"><i></i></div>
+        <p class="hint">Higher is smoother and uses more power.</p></div>
+      <label class="row"><span>Pause when covered<small>By a full-screen or maximized app</small></span><input type="checkbox" class="sw opt" id="pauseOnCover"></label>
+      <label class="row"><span>Pause on battery<small>Resumes when you plug in</small></span><input type="checkbox" class="sw opt" id="pauseOnBattery"></label>
+      <p class="hint">gitwall also pauses while your PC is locked.</p>
+    </div>
+
+    <div role="tabpanel" id="app" aria-labelledby="tab-app">
+      <div class="field"><span id="themeName">Theme</span>
+        <div class="seg" id="theme" role="group" aria-labelledby="themeName"><button data-v="auto">System</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+      <label class="row"><span>Start with Windows</span><input type="checkbox" class="sw opt" id="autostart"></label>
+      <div class="row"><span>Desktop shortcut</span><button id="desktopShortcut">Create</button></div>
+      <div class="row"><span>Wallpapers folder</span><button id="folder">Open</button></div>
+      <div class="row"><span>Guided tour</span><button id="startTour">Start</button></div>
+      <div class="row"><span>Uninstall gitwall<small>Keeps the gitwall folder</small></span><button id="remove" class="danger">Hold to uninstall</button></div>
+      <div class="row"><span id="version"></span><button id="quit">Quit gitwall</button></div>
+      <div class="links" id="legal" role="group" aria-label="Legal"><button data-doc="privacy">Privacy</button><button data-doc="terms">Terms</button><button data-doc="license">License</button><button data-doc="third-party">Open source</button></div>
+    </div>
+  </aside>
 </main>
 
-<div id="palette" hidden>
-  <div id="box" role="dialog" aria-modal="true" aria-label="Commands">
-    <input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="cmds" aria-label="Type a command" placeholder="Type a command" autocomplete="off" spellcheck="false">
-    <ul id="cmds" role="listbox"></ul>
-    <p class="hint">Up and down to move, Enter to run, Esc to close</p>
-  </div>
-</div>
-<div id="doc" role="dialog" aria-modal="true" aria-labelledby="docTitle" hidden>
-  <div id="docBox">
-    <h2 id="docTitle"></h2>
-    <pre id="docText" tabindex="0"></pre>
-    <button id="docClose" class="primary">Close</button>
-  </div>
-</div>
-<aside id="tour" aria-labelledby="tourTitle" hidden>
-  <div aria-live="polite" aria-atomic="true">
-    <span id="tourCount"></span><h2 id="tourTitle"></h2>
-    <p id="tourText"></p>
-  </div>
-  <div class="tourActions">
-    <button id="skipTour">Skip tour</button>
-    <button id="tourBack">Back</button>
-    <button id="tourNext" class="primary">Next</button>
-  </div>
-</aside>
+<div id="notice" role="alert" hidden><p id="noticeText"></p><button id="dismiss">Dismiss</button></div>
+
+<dialog id="palette" aria-label="Search" closedby="any">
+  <input id="q" type="text" role="combobox" aria-expanded="true" aria-controls="cmds" aria-label="Search wallpapers, settings and actions" placeholder="Search wallpapers, settings and actions" autocomplete="off" spellcheck="false">
+  <ul id="cmds" role="listbox" aria-label="Results"></ul>
+  <p id="none" class="hint">No matches. Try fewer letters.</p>
+</dialog>
+
+<dialog id="doc" aria-labelledby="docTitle" closedby="any">
+  <div class="head"><h2 id="docTitle"></h2><button id="docClose">Close</button></div>
+  <div id="docText" tabindex="0"></div>
+</dialog>
+
+<div id="spot" hidden></div>
+<section id="tour" aria-labelledby="tourTitle" hidden>
+  <div aria-live="polite" aria-atomic="true"><h2 id="tourTitle"></h2><p id="tourText"></p></div>
+  <div class="head"><span id="tourCount"></span><button id="tourSkip" class="quiet">Skip</button><button id="tourBack">Back</button><button id="tourNext" class="primary"></button></div>
+</section>
+
+<!-- One of the user's displays, as the model on the desk shows it. -->
+<template id="screen"><button class="screen"><span class="view"></span><span class="dim"></span><span class="bar"></span><span class="shortcuts"></span><span class="cards"><b></b><i></i></span><svg class="pointer" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v11l3-2.6 2 4.4 1.9-.9-2-4.2h4z"/></svg><span class="num"></span></button></template>
 <script src="panel.js"></script>
 </body></html>

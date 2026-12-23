@@ -12,7 +12,7 @@ A wallpaper is a file or a folder inside `wallpapers/`:
 | Video or picture | the file itself. gitwall shows JPEG, PNG and BMP pictures itself; GIF, WebP and AVIF go through a page so that they can move |
 | Website | a Windows `.url` shortcut to an `https://` address  |
 
-**Add files** in the panel copies a file into `wallpapers/`, and unpacks a `.zip` into a folder of its own. A zip can hold up to 2 GB in 10,000 files, and links in it are left out.
+**Add wallpaper** in the panel copies a file into `wallpapers/`, and unpacks a `.zip` into a folder of its own. A zip can hold up to 2 GB in 10,000 files, and links in it are left out.
 
 A folder can also include:
 
@@ -26,7 +26,7 @@ A page is served from an `https://` address of its own and can load the files in
 
 When a setting changes, gitwall calls `window.livelyPropertyListener(name, value)` in the page. It also calls it once on load for every setting. Mouse moves and left clicks on the desktop reach the page as normal pointer events. Websites get neither the mouse nor the live data below.
 
-A page runs offline: it can't reach the internet, servers on the PC or the local network, or anyone over WebRTC. A page that needs the internet, such as a weather wallpaper, works once the user turns on **The internet** for it under **Wallpaper permissions** in the panel. Like live data, it turns off again when any of the wallpaper's files change.
+A page runs offline: it can't reach the internet, servers on the PC or the local network, or anyone over WebRTC. A page that needs the internet, such as a weather wallpaper, works once the user turns on **Internet** for it under **Wallpaper > Permissions** in the panel. Like live data, it turns off again when any of the wallpaper's files change.
 
 ## Live data
 
@@ -37,7 +37,7 @@ A page can ask for live data with `Arguments` in `LivelyInfo.json`, as in Lively
 - `--volume`: `window.gitwallVolume(level)` is called once the page has loaded with the PC's volume, from 0 to 1, and `window.__gw.setVolume(level)` sets it. The Vinyl wallpaper's knob uses it.
 - `--audio`: `window.livelyAudioListener(levels)` is called about 30 times a second while sound plays. `levels` has 128 numbers, from the lowest pitch to the highest, mostly between 0 (silent) and 1 (as loud as the PC can play). It comes from what goes to the speakers, never the microphone.
 
-gitwall asks the user before a page gets any of these, when the wallpaper is added or first shown, and again after any of its files change. The page runs without them until the user allows it. **Wallpaper permissions** in the panel has a switch for each, and the built-in wallpapers come allowed what they ask for. gitwall only measures these while a showing wallpaper has them.
+gitwall asks the user before a page gets any of these, when the wallpaper is added or first shown, and again after any of its files change. The page runs without them until the user allows it. **Wallpaper > Permissions** in the panel has a switch for each, and the built-in wallpapers come allowed what they ask for. gitwall only measures these while a showing wallpaper has them.
 
 ## Shaders
 

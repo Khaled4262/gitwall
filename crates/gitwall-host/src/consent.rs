@@ -82,13 +82,13 @@ pub fn approve_bundled(
     changed
 }
 
-/// The live data in plain words, one line each.
+/// The live data in plain words, one line each, by the names the panel gives it.
 pub fn describe(f: Feeds) -> String {
     let lines = [
-        (f.system, "• how busy the PC is: its processor, graphics card, memory and network, and their names"),
-        (f.music, "• the song playing in any app: its title, artist and cover"),
-        (f.audio, "• the sound the PC plays, as volume levels"),
-        (f.volume, "• the PC's volume, which it can read and change"),
+        (f.system, "• PC activity: how busy your processor, graphics card, memory and network are, and their names"),
+        (f.music, "• Now playing: the title, artist and cover of the song playing in any app"),
+        (f.audio, "• Sound levels: how loud the sound your PC plays is, never the microphone"),
+        (f.volume, "• Volume control: reading and changing your PC's volume"),
     ];
     lines.iter().filter(|(asked, _)| *asked).map(|(_, line)| *line).collect::<Vec<_>>().join("\n")
 }
@@ -97,13 +97,13 @@ pub fn describe(f: Feeds) -> String {
 const ALLOW: i32 = 100;
 const DONT_ALLOW: i32 = 101;
 
-/// Show `question` with Allow and Don't allow, and wait for the answer: true for Allow. Don't
-/// allow is the default button, so Enter, like Esc or closing the question, gives a wallpaper
-/// nothing it asked for.
-pub fn ask(question: &str) -> bool {
+/// Ask to allow what `text` describes, with Allow and Don't allow, and wait for the answer: true
+/// for Allow. Don't allow is the default button, so Enter, like Esc or closing the question, gives
+/// a wallpaper nothing it asked for.
+pub fn ask(text: &str) -> bool {
     use windows::Win32::UI::Controls::*;
     use windows::core::{HSTRING, PCWSTR, w};
-    let question = HSTRING::from(question);
+    let text = HSTRING::from(text);
     let buttons = [
         TASKDIALOG_BUTTON { nButtonID: ALLOW, pszButtonText: w!("Allow") },
         TASKDIALOG_BUTTON { nButtonID: DONT_ALLOW, pszButtonText: w!("Don't allow") },
@@ -113,7 +113,8 @@ pub fn ask(question: &str) -> bool {
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
         pszWindowTitle: w!("gitwall"),
         Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_INFORMATION_ICON },
-        pszContent: PCWSTR(question.as_ptr()),
+        pszMainInstruction: w!("Allow this wallpaper to use live data?"),
+        pszContent: PCWSTR(text.as_ptr()),
         cButtons: buttons.len() as u32,
         pButtons: buttons.as_ptr(),
         nDefaultButton: DONT_ALLOW,
@@ -290,7 +291,7 @@ mod tests {
         for (how, allows) in [(Answer::Enter, false), (Answer::Escape, false), (Answer::ClickAllow, true)] {
             let thread = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
             let answerer = std::thread::spawn(move || answer(thread, how));
-            assert_eq!(ask("A test wallpaper asks to see how busy the PC is. Allow it?"), allows, "{how:?}");
+            assert_eq!(ask("A test wallpaper asks for PC activity."), allows, "{how:?}");
             assert_eq!(answerer.join().unwrap(), Ok("Don't allow".into()), "the button that has the focus at first");
         }
     }

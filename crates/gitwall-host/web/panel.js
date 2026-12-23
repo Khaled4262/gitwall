@@ -1,362 +1,561 @@
-// The control panel. gitwall calls render(state) with everything it shows, and the page sends it
-// messages such as {cmd: 'set', display, id}. The page may not run inline handlers or styles, so
-// generated controls carry data attributes that the listeners below read.
-let S = null, sel = '*';
+// The control panel. gitwall calls render(state) with everything it shows, notify(text) when
+// something went wrong and showDoc(title, text); the page sends it messages such as
+// {cmd: 'set', display, id}. Wallpapers name themselves and their settings, so their words only go
+// in as text, never as markup.
+let S = null, sel = null; // the state, and the display to change: its name, or * for all of them
 const $ = id => document.getElementById(id);
 const send = m => window.ipc.postMessage(JSON.stringify(m));
-const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const on = (el, type, f, o) => el.addEventListener(type, f, o);
+const opt = (key, value) => send({cmd: 'opt', key, value});
+const on = (target, type, f, o) => target.addEventListener(type, f, o);
+const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-// The live data a web wallpaper can ask for, by the names gitwall gives them.
-const MARKS = [30, 60, 120, 240], MAX_FPS = 240;
-const GRANTS = {internet: 'The internet', system: 'How busy the PC is', music: 'The song playing', audio: 'Sound levels', volume: 'Your PC\'s volume'};
+const inside = (r, e) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
 
-for (const el of document.querySelectorAll('.opt')) on(el, 'change', () => send({cmd: 'opt', key: el.id, value: el.checked}));
-on($('legal'), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'legal', doc: b.dataset.doc}); });
-on($('docClose'), 'click', () => { $('doc').hidden = true; });
-// Keep controls usable throughout the tour. Never change a preference for a demo.
-let tourStep = -1, offered = false, previousSection, previousScroll;
+const KINDS = {web: 'Web page', video: 'Video', image: 'Animation', url: 'Website', picture: 'Picture', shader: 'Shader', scene: 'Scene'};
+const MARKS = [30, 60, 120, 240], MAX_FPS = 240;
+// What a web wallpaper can be allowed, by the names gitwall gives it.
+const GRANTS = {
+  internet: ['Internet', 'Websites, your network and this PC'],
+  system: ['PC activity', 'Names and load of your PC\'s parts'],
+  music: ['Now playing', 'Title, artist and cover of the song'],
+  audio: ['Sound levels', 'How loud your PC is, never the mic'],
+  volume: ['Volume control', 'Read and change your PC\'s volume'],
+};
+
+const wall = id => S.wallpapers.find(w => w.id === id);
+const targets = () => S.displays.filter(d => sel === '*' || d.name === sel);
+const current = () => targets().map(d => wall(d.wallpaper)).find(Boolean);
+const dark = () => S.theme === 'dark' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+const alike = () => new Set(S.displays.map(d => d.wallpaper)).size === 1;
+
+function render(state) {
+  const first = !S;
+  S = state;
+  if (sel !== '*' && !S.displays.some(d => d.name === sel)) sel = alike() ? '*' : S.displays[0]?.name;
+  draw();
+  if (first && !S.tourSeen) startTour();
+}
+
+function draw() {
+  document.documentElement.dataset.theme = S.theme;
+  drawDesk();
+  drawNow();
+  drawShelf();
+  drawOwn();
+  for (const input of document.querySelectorAll('.opt')) put(input, S[input.id]);
+  put($('brightness'), S.brightness);
+  put($('fps'), S.fps || MAX_FPS);
+  for (const id of ['rotate', 'theme']) for (const b of $(id).children) b.ariaPressed = b.dataset.v === String(S[id]);
+  $('version').textContent = 'Version ' + S.version;
+  if (step >= 0) aim();
+}
+
+/* The desk */
+
+// A wallpaper's picture: its preview, a video's first second, or colors of its own.
+function art(w) {
+  const blank = () => {
+    const n = el('span', {className: 'art blank', textContent: KINDS[w.kind]});
+    n.style.setProperty('--hue', hue(w));
+    return n;
+  };
+  if (!w.thumb) return blank();
+  const n = w.kind === 'video' ? el('video', {src: w.thumb + '#t=1', muted: true, preload: 'metadata'}) : el('img', {src: w.thumb, alt: ''});
+  n.className = 'art';
+  n.onerror = () => {
+    const b = blank();
+    for (const lamp of lamps) if (lamp.art === n) lamp.art = b;
+    n.replaceWith(b);
+    glow();
+  };
+  n.onload = n.onloadeddata = glow;
+  return n;
+}
+const hue = w => [...w.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+const screens = new Map(); // display name -> its model on the desk
+function drawDesk() {
+  const D = S.displays, left = Math.min(...D.map(d => d.x)), top = Math.min(...D.map(d => d.y));
+  const W = Math.max(...D.map(d => d.x + d.w)) - left, H = Math.max(...D.map(d => d.y + d.h)) - top;
+  Object.assign($('desk').style, {width: `min(84cqw, ${86 * W / H}cqh)`, aspectRatio: W / H});
+  for (const [name, s] of screens) if (!D.some(d => d.name === name)) { s.node.remove(); s.lamp.goal = 0; screens.delete(name); }
+  D.forEach((d, i) => {
+    let s = screens.get(d.name);
+    if (!s) {
+      s = {node: $('screen').content.firstElementChild.cloneNode(true)};
+      on(s.node, 'click', () => { sel = d.name; draw(); });
+      screens.set(d.name, s);
+      $('desk').append(s.node);
+    }
+    const w = wall(d.wallpaper), part = c => s.node.querySelector(c), gap = D.length > 1 ? 16 : 0;
+    Object.assign(s.node.style, {
+      left: `calc(${(d.x - left) / W * 100}% + ${gap / 2}px)`, top: `calc(${(d.y - top) / H * 100}% + ${gap / 2}px)`,
+      width: `calc(${d.w / W * 100}% - ${gap}px)`, height: `calc(${d.h / H * 100}% - ${gap}px)`,
+    });
+    s.node.ariaPressed = D.length > 1 && (sel === '*' || sel === d.name);
+    s.node.ariaLabel = `${d.label}: ${w ? w.title : 'no wallpaper'}`;
+    s.node.classList.toggle('none', !w);
+    part('.num').textContent = D.length > 1 ? i + 1 : '';
+    part('.dim').style.opacity = w ? 1 - S.brightness * (S.paused ? 0.5 : 1) : 0;
+    part('.shortcuts').classList.toggle('off', !S.icons || !d.primary);
+    part('.pointer').classList.toggle('off', !S.mouse || !d.primary || !w);
+    part('.cards').classList.toggle('off', !d.primary || !w);
+    part('.cards b').hidden = !S.clock;
+    part('.cards b').textContent = new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}).replace(/ ?[AP]M/i, '');
+    part('.cards i').hidden = !S.calendar;
+    if (s.id !== d.wallpaper) hang(s, w, d.wallpaper);
+  });
+  glow();
+}
+
+// Put `w` on screen `s`: the new picture fades in over the old one, and so does its light.
+function hang(s, w, id) {
+  const old = s.lamp;
+  s.id = id;
+  s.lamp = {screen: s.node, w, art: w && art(w), on: 0, goal: w ? 1 : 0};
+  lamps.add(s.lamp);
+  if (old) old.goal = 0;
+  if (w) s.node.firstChild.append(s.lamp.art);
+  s.node.firstChild.animate([{}, {}], still.matches ? 0 : 450).onfinish = () => old?.art?.remove();
+  s.lamp.art?.animate([{opacity: 0}, {opacity: 1}], still.matches ? 0 : 450);
+}
+
+// The light the screens throw on the wall: a blurred copy of each, drawn small and stretched over
+// the panel, which costs next to nothing. It is drawn only while something changes.
+const lamps = new Set(), light = $('light').getContext('2d');
+let level = 0, last = 0, frame = 0;
+function glow() {
+  frame ||= requestAnimationFrame(now => { last = now; shine(now); });
+}
+function shine(now) {
+  const {width, height} = light.canvas, kx = width / innerWidth, ky = height / innerHeight;
+  const step = still.matches ? 1 : (now - last) / 700, goal = S.brightness * (S.paused ? 0.35 : 1);
+  const ease = (from, to) => from + Math.max(-step, Math.min(step, to - from));
+  // On a white wall by day, light only tints: paler, and less of it.
+  const [bright, strength] = dark() ? [1.15, 1] : [2.1, 0.6];
+  last = now;
+  level = ease(level, goal);
+  let busy = level !== goal;
+  light.clearRect(0, 0, width, height);
+  light.globalCompositeOperation = 'lighter';
+  for (const lamp of lamps) {
+    lamp.on = ease(lamp.on, lamp.goal);
+    busy ||= lamp.on !== lamp.goal;
+    if (!lamp.on && !lamp.goal) { lamps.delete(lamp); continue; }
+    const r = lamp.screen.getBoundingClientRect();
+    for (const [grow, blur, alpha] of [[1.15, 6, 0.6], [2.4, 20, 0.6]]) {
+      const w = r.width * kx * grow, h = r.height * ky * grow;
+      light.filter = `blur(${blur}px) saturate(1.5) brightness(${bright})`;
+      light.globalAlpha = level * lamp.on * alpha * strength;
+      const box = [(r.x + r.width / 2) * kx - w / 2, (r.y + scrollY + r.height / 2) * ky - h / 2, w, h];
+      if (lamp.art.naturalWidth || lamp.art.videoWidth) light.drawImage(lamp.art, ...box);
+      else if (lamp.art.textContent) { light.fillStyle = `oklch(.5 .14 ${hue(lamp.w)})`; light.fillRect(...box); }
+    }
+  }
+  frame = busy ? requestAnimationFrame(shine) : 0;
+}
+on(window, 'resize', () => { if (S) { glow(); aim(); } });
+setInterval(() => { if (S?.clock) drawDesk(); }, 20000);
+
+/* What is showing, and the wallpapers to choose from */
+
+function drawNow() {
+  const here = S.displays.find(d => d.name === sel), many = S.displays.length > 1;
+  const playing = targets().filter(d => wall(d.wallpaper)), titles = [...new Set(playing.map(d => wall(d.wallpaper).title))];
+  const on = playing.length ? playing : targets();
+  const place = many ? ` on ${on.length === S.displays.length ? 'all displays' : on.map(d => d.label).join(' and ')}` : '';
+  $('title').textContent = titles.join(' + ') || 'No wallpaper';
+  $('where').textContent = titles.length ? (S.paused ? 'Paused' : 'Playing') + place : `Choose one to play${place}`;
+  $('paused').classList.toggle('play', S.paused);
+  $('paused').ariaLabel = $('paused').title = S.paused ? 'Resume wallpapers' : 'Pause wallpapers';
+  $('all').hidden = !many;
+  $('all').ariaPressed = sel === '*';
+  $('only').hidden = !here || !titles.length || !S.displays.some(d => d !== here && wall(d.wallpaper));
+  $('only').textContent = here ? `Only on ${here.label}` : '';
+}
+
+let shelved = '';
+function drawShelf() {
+  const key = JSON.stringify(S.wallpapers.map(w => [w.id, w.title, w.thumb])), add = $('add'), focused = document.activeElement;
+  if (key !== shelved) {
+    shelved = key;
+    $('shelf').replaceChildren(...S.wallpapers.map(w => {
+      const card = el('button', {className: 'card', title: w.title},
+        el('span', {className: 'pic'}, art(w), el('span', {className: 'on'})), el('span', {className: 'name', textContent: w.title}));
+      card.dataset.id = w.id;
+      return card;
+    }), add);
+    if (focused === add) add.focus();
+  }
+  for (const card of $('shelf').querySelectorAll('[data-id]')) {
+    const uses = S.displays.flatMap((d, i) => d.wallpaper === card.dataset.id ? i + 1 : []);
+    const badge = card.querySelector('.on'), chosen = targets().some(d => d.wallpaper === card.dataset.id);
+    if (chosen && card.ariaPressed !== 'true') card.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    card.ariaPressed = chosen;
+    badge.textContent = uses.join(' ');
+    badge.hidden = !uses.length || alike();
+  }
+}
+
+// Play `id` on `display`. Its picture flies there from `from` while gitwall loads the wallpaper.
+function play(id, display, from) {
+  $('notice').hidden = true;
+  send({cmd: 'set', display, id});
+  const chosen = S.displays.filter(d => display === '*' || d.name === display);
+  Promise.all(chosen.map(d => {
+    const to = screens.get(d.name).node.getBoundingClientRect(), ghost = el('div', {className: 'ghost'}, art(wall(id)));
+    const at = r => ({transform: `translate(${r.x}px, ${r.y}px) scale(${r.width / to.width}, ${r.height / to.height})`});
+    Object.assign(ghost.style, {width: to.width + 'px', height: to.height + 'px'});
+    document.body.append(ghost);
+    return ghost.animate([at(from), at(to)], {duration: still.matches ? 0 : 420, easing: 'cubic-bezier(.3,.7,.1,1)', fill: 'forwards'})
+      .finished.then(() => { d.wallpaper = id; draw(); return ghost.animate([{opacity: 1}, {opacity: 0}], still.matches ? 0 : 300).finished; })
+      .then(() => ghost.remove());
+  }));
+}
+on($('shelf'), 'click', e => {
+  const card = e.target.closest('.card');
+  if (card === $('add')) send({cmd: 'add'});
+  else if (card) play(card.dataset.id, sel, card.firstChild.getBoundingClientRect());
+});
+on($('shelf'), 'wheel', e => { if (!e.shiftKey) $('shelf').scrollLeft += e.deltaY; }, {passive: true});
+on($('paused'), 'click', () => opt('paused', !S.paused));
+on($('all'), 'click', () => { sel = '*'; draw(); });
+on($('only'), 'click', () => send({cmd: 'show', display: sel, id: current().id}));
+
+// With a mouse, a tile can be carried to one display, and a switch can be dragged across.
+let held = null, moved = false;
+on(document, 'pointerdown', e => {
+  moved = false;
+  const card = e.target.closest('[data-id]'), sw = e.target.closest('.sw');
+  held = (card || sw) && e.pointerType === 'mouse' && !e.button ? {card, sw, x: e.clientX, y: e.clientY, was: sw?.checked} : null;
+});
+on(document, 'pointermove', e => {
+  if (!held) {
+    const lean = (at, size) => still.matches ? '0deg' : ((at / size - 0.5) * 7).toFixed(2) + 'deg';
+    $('desk').style.setProperty('--ry', lean(e.clientX, innerWidth));
+    $('desk').style.setProperty('--rx', lean(innerHeight - e.clientY, innerHeight));
+    return;
+  }
+  moved ||= Math.hypot(e.clientX - held.x, e.clientY - held.y) > 5;
+  if (!moved) return;
+  if (held.sw) {
+    const r = held.sw.getBoundingClientRect();
+    held.sw.checked = e.clientX > r.x + r.width / 2;
+    return;
+  }
+  if (!held.ghost) {
+    const {width, height} = held.card.firstChild.getBoundingClientRect();
+    held.ghost = el('div', {className: 'ghost'}, art(wall(held.card.dataset.id)));
+    Object.assign(held.ghost.style, {width: width + 'px', height: height + 'px'});
+    document.body.append(held.ghost);
+  }
+  held.ghost.style.translate = `${e.clientX - held.ghost.offsetWidth / 2}px ${e.clientY - held.ghost.offsetHeight / 2}px`;
+  held.over = null;
+  for (const [name, {node}] of screens) {
+    const over = inside(node.getBoundingClientRect(), e);
+    node.classList.toggle('target', over);
+    if (over) held.over = name;
+  }
+});
+const drop = e => {
+  const h = held;
+  held = null;
+  if (!h || !moved) return;
+  if (h.sw && h.sw.checked !== h.was) h.sw.dispatchEvent(new Event('change', {bubbles: true}));
+  if (!h.ghost) return;
+  const from = h.ghost.getBoundingClientRect();
+  h.ghost.remove();
+  screens.forEach(s => s.node.classList.remove('target'));
+  if (!h.over || e.type === 'pointercancel') return;
+  if (S.displays.length > 1) sel = h.over;
+  play(h.card.dataset.id, h.over, from);
+};
+on(document, 'pointerup', drop);
+on(document, 'pointercancel', drop);
+// The click that ends a drag does nothing more.
+on(document, 'click', e => { if (moved) { moved = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
+/* Settings */
+
+const UNITS = {brightness: v => Math.round(v * 100) + '%', fps: v => +v === MAX_FPS ? 'Max' : v + ' fps'};
+// Set a control to `value`, unless the user is changing it right now.
+function put(input, value) {
+  if (input.matches(':active') || Date.now() - (input.touched || 0) < 500 || (input.type === 'text' && input === document.activeElement)) return;
+  if (input.type === 'checkbox') input.checked = value;
+  else input.value = value;
+  if (input.type === 'range') fill(input);
+}
+// A slider's fill, up to the middle of its dot, and the number beside its name.
+function fill(input) {
+  const {min, max, value} = input, at = (value - min) / (max - min);
+  input.style.setProperty('--at', `calc(10px + (100% - 20px) * ${at})`);
+  $(input.id + '_v').textContent = (UNITS[input.id] || String)(value);
+}
+on(document, 'input', e => {
+  const input = e.target;
+  if (input.type !== 'range') return;
+  input.touched = Date.now();
+  // The frame rate clings to its marks.
+  if (input === $('fps')) { input.value = MARKS.find(m => Math.abs(m - input.value) <= 6) ?? input.value; sample(); }
+  if (input === $('brightness')) opt('brightness', +input.value);
+  fill(input);
+});
+on($('fps'), 'change', e => opt('fps', +e.target.value === MAX_FPS ? 0 : +e.target.value));
+for (const input of document.querySelectorAll('.opt')) on(input, 'change', () => opt(input.id, input.checked));
+on($('rotate'), 'click', e => { if (e.target.dataset.v) opt('rotate', +e.target.dataset.v); });
+on($('theme'), 'click', e => { if (e.target.dataset.v) opt('theme', e.target.dataset.v); });
+
+// The dot under the frame rate crosses at that rate for a few seconds.
+let sampling = 0, until = 0, drawn = 0;
+function sample() {
+  until = performance.now() + 4000;
+  sampling ||= requestAnimationFrame(cross);
+}
+function cross(now) {
+  if (now - drawn >= 1000 / $('fps').value - 2) {
+    const lap = now / 1300 % 2;
+    drawn = now;
+    $('sample').firstChild.style.translate = `${8 + (lap > 1 ? 2 - lap : lap) * ($('sample').clientWidth - 28)}px 8px`;
+  }
+  sampling = now < until ? requestAnimationFrame(cross) : 0;
+}
+
+let owned = '';
+function drawOwn() {
+  const w = current(), G = w && Object.hasOwn(S.permissions, w.id) ? S.permissions[w.id] : null;
+  const props = Object.entries(w?.props || {}).filter(([, p]) => p && (p.type !== 'dropdown' || Array.isArray(p.items)));
+  const asks = G ? Object.keys(GRANTS).filter(k => G.asks[k]) : [], key = JSON.stringify([w?.id, props, asks]);
+  if (key !== owned) {
+    owned = key;
+    $('own').replaceChildren(...props.map(([k, p], n) => control(w, k, p, 'own' + n)).filter(Boolean));
+    $('grants').replaceChildren(...asks.map(k => {
+      const input = el('input', {type: 'checkbox', className: 'sw', id: 'grant-' + k});
+      on(input, 'change', () => send({cmd: 'grant', id: w.id, key: k, value: input.checked}));
+      return el('label', {className: 'row'}, el('span', {}, GRANTS[k][0], el('small', {textContent: GRANTS[k][1]})), input);
+    }));
+  }
+  props.forEach(([k, p], n) => { const input = $('own' + n), v = S.values[w.id]?.[k] ?? p.value; if (input && v !== undefined) put(input, v); });
+  for (const k of asks) put($('grant-' + k), G.has[k]);
+  $('ownTitle').textContent = w ? w.title : 'No wallpaper';
+  $('reset').hidden = !$('own').childElementCount;
+  $('plain').textContent = !w ? 'Choose a wallpaper to see its settings.' : $('own').childElementCount ? '' : `This ${KINDS[w.kind].toLowerCase()} has no settings of its own.`;
+  $('permissions').hidden = !asks.length;
+}
+
+// One of a wallpaper's own settings, described by its LivelyProperties.json.
+function control(w, key, p, id) {
+  const name = String(p.text ?? key), change = (value, once) => send({cmd: 'prop', id: w.id, key, value, once});
+  const make = (tag, props, read) => { const n = el(tag, {id, ...props}); on(n, 'change', () => change(read(n))); return n; };
+  const row = input => el('label', {className: 'row'}, el('span', {textContent: name}), input);
+  const field = (...inputs) => el('div', {className: 'field'}, el('label', {htmlFor: id, textContent: name}), ...inputs);
+  switch (p.type) {
+    case 'slider': return field(el('output', {id: id + '_v'}), make('input', {type: 'range', min: p.min, max: p.max, step: p.step || 1}, n => +n.value));
+    case 'checkbox': return row(make('input', {type: 'checkbox', className: 'sw'}, n => n.checked));
+    case 'color': return row(make('input', {type: 'color'}, n => n.value));
+    case 'textbox': return field(make('input', {type: 'text'}, n => n.value));
+    case 'dropdown': {
+      const select = make('select', {}, n => +n.value);
+      select.append(...p.items.map((t, i) => el('option', {value: i, textContent: t})));
+      return field(select);
+    }
+    case 'button': {
+      const b = el('button', {textContent: p.value || name});
+      on(b, 'click', () => change(true, true));
+      return el('div', {className: 'row'}, b);
+    }
+    case 'label': return el('p', {className: 'hint', textContent: p.value});
+  }
+}
+on($('reset'), 'click', () => send({cmd: 'reset', id: current().id}));
+
+const tabs = [...$('tabs').children];
+function openTab(id, focus) {
+  for (const t of tabs) {
+    const it = t.id === 'tab-' + id;
+    t.ariaSelected = it;
+    t.tabIndex = it ? 0 : -1;
+    $(t.id.slice(4)).hidden = !it;
+    if (it && focus) t.focus();
+  }
+  if (id === 'power') sample();
+}
+const tabNow = () => tabs.find(t => t.ariaSelected === 'true');
+on($('tabs'), 'click', e => { const t = e.target.closest('button'); if (t) openTab(t.id.slice(4)); });
+on($('tabs'), 'keydown', e => {
+  const by = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+  if (by) openTab(tabs.at((tabs.indexOf(tabNow()) + by) % tabs.length).id.slice(4), true);
+});
+openTab('wallpaper');
+
+on($('minimize'), 'click', () => send({cmd: 'minimize'}));
+on($('close'), 'click', () => send({cmd: 'close'}));
+on($('quit'), 'click', () => send({cmd: 'quit'}));
+on($('folder'), 'click', () => send({cmd: 'folder'}));
+const shortcut = () => { send({cmd: 'desktopShortcut'}); $('desktopShortcut').textContent = 'Created'; };
+on($('desktopShortcut'), 'click', shortcut);
+on($('legal'), 'click', e => { if (e.target.dataset.doc) send({cmd: 'legal', doc: e.target.dataset.doc}); });
+
+// Uninstalling takes a hold of a second, by mouse, touch, Enter or Space.
+{
+  const b = $('remove');
+  let timer = 0;
+  const stop = () => { clearTimeout(timer); timer = 0; b.classList.remove('holding'); };
+  const start = e => {
+    if (timer || (e.type === 'keydown' ? e.repeat || (e.key !== 'Enter' && e.key !== ' ') : e.button)) return;
+    b.classList.add('holding');
+    timer = setTimeout(() => { stop(); send({cmd: 'remove'}); }, 1000);
+  };
+  on(b, 'pointerdown', start); on(b, 'keydown', start);
+  for (const type of ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur']) on(b, type, stop);
+}
+
+/* Messages and documents */
+
+function notify(text) {
+  $('noticeText').textContent = text;
+  $('notice').hidden = false;
+}
+on($('dismiss'), 'click', () => { $('notice').hidden = true; });
+
+// A document gitwall carries inside the exe, sent when asked for: the large ones stay out of the
+// state. The ones in Markdown are set as headings, lists and paragraphs.
+function showDoc(title, text) {
+  $('docTitle').textContent = title;
+  $('docText').replaceChildren(...(text.startsWith('# ') ? prose(text) : [el('pre', {textContent: text})]));
+  $('doc').showModal();
+  $('docText').scrollTop = 0;
+}
+function prose(text) {
+  const blocks = text.split(/\r?\n\r?\n|\r?\n(?=- )/).slice(1);
+  return blocks.map(block => {
+    const [, mark, words] = block.trim().match(/^(#+ |- )?([^]*)$/);
+    const parts = words.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').split(/(\*\*.+?\*\*|`.+?`)/).map(part =>
+      part.startsWith('**') ? el('b', {textContent: part.replace(/\*\*|`/g, '')}) : part.startsWith('`') ? el('code', {textContent: part.slice(1, -1)}) : part);
+    if (mark === '- ') parts.unshift('•  ');
+    return el(mark?.startsWith('#') ? 'h3' : 'p', {className: mark === '- ' ? 'item' : ''}, ...parts);
+  });
+}
+on($('docClose'), 'click', () => $('doc').close());
+
+/* Search (Ctrl K): every wallpaper, setting and action, from the keyboard */
+{
+  let list = [], shown = [], at = 0;
+  const flip = (key, off, onn) => [S[key] ? off : onn, 'Settings', () => opt(key, !S[key])];
+  const commands = () => {
+    const w = current(), many = S.displays.length > 1, show = display => () => send({cmd: 'show', display, id: w.id});
+    return [
+      ...S.wallpapers.map(w => [w.title, 'Wallpaper', () => play(w.id, sel, $('search').getBoundingClientRect()), w]),
+      [S.paused ? 'Resume wallpapers' : 'Pause wallpapers', 'Playback', () => opt('paused', !S.paused)],
+      ...(many && w ? [[`Show ${w.title} on all displays`, 'Displays', show('*')], ...S.displays.map(d => [`Show ${w.title} only on ${d.label}`, 'Displays', show(d.name)])] : []),
+      ['Add wallpaper', 'Library', () => send({cmd: 'add'})],
+      ['Open wallpapers folder', 'Library', () => send({cmd: 'folder'})],
+      ['Increase brightness', 'Settings', () => opt('brightness', Math.min(1, +(S.brightness + 0.1).toFixed(2)))],
+      ['Decrease brightness', 'Settings', () => opt('brightness', Math.max(0.1, +(S.brightness - 0.1).toFixed(2)))],
+      ...MARKS.map(f => [`Frame rate: ${UNITS.fps(f)}`, 'Settings', () => opt('fps', f === MAX_FPS ? 0 : f)]),
+      ...[...$('rotate').children].map(b => [`Rotate wallpapers: ${b.textContent.toLowerCase()}`, 'Settings', () => b.click()]),
+      flip('icons', 'Hide desktop icons', 'Show desktop icons'), flip('clock', 'Hide clock', 'Show clock'), flip('calendar', 'Hide calendar', 'Show calendar'),
+      flip('mouse', 'Turn off mouse interaction', 'Turn on mouse interaction'),
+      flip('pauseOnCover', 'Keep playing when covered', 'Pause when covered'), flip('pauseOnBattery', 'Keep playing on battery', 'Pause on battery'),
+      flip('autostart', 'Don\'t start with Windows', 'Start with Windows'),
+      ...[...$('theme').children].map(b => [`Theme: ${b.textContent.toLowerCase()}`, 'Settings', () => b.click()]),
+      ...tabs.map(t => [`Go to ${t.textContent} settings`, 'Go to', () => openTab(t.id.slice(4), true)]),
+      ['Start the guided tour', 'Help', startTour],
+      ['Create desktop shortcut', 'App', shortcut],
+      ['Quit gitwall', 'App', () => send({cmd: 'quit'})],
+    ];
+  };
+  const drawList = () => {
+    const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = list.filter(([text, group]) => words.every(word => (text + ' ' + group).toLowerCase().includes(word)));
+    $('cmds').replaceChildren(...shown.map(([text, group, , w], i) => el('li', {role: 'option', id: 'cmd' + i},
+      ...(w ? [el('span', {className: 'pic'}, art(w))] : []), el('span', {className: 'name', textContent: text}), el('small', {textContent: group}))));
+    mark(0);
+  };
+  const mark = to => {
+    at = to;
+    [...$('cmds').children].forEach((li, i) => { li.ariaSelected = i === at; });
+    $('q').setAttribute('aria-activedescendant', shown.length ? 'cmd' + at : '');
+    $('cmds').children[at]?.scrollIntoView({block: 'nearest'});
+  };
+  const run = i => { if (shown[i]) { $('palette').close(); shown[i][2](); } };
+  const toggle = () => {
+    if ($('palette').open) return $('palette').close();
+    if (!S || $('doc').open) return;
+    list = commands();
+    $('q').value = '';
+    $('palette').showModal();
+    drawList();
+  };
+  on($('search'), 'click', toggle);
+  on($('q'), 'input', drawList);
+  on($('cmds'), 'click', e => { const li = e.target.closest('li'); if (li) run([...$('cmds').children].indexOf(li)); });
+  on(document, 'keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); toggle(); } });
+  on($('palette'), 'keydown', e => {
+    const by = {ArrowDown: 1, ArrowUp: -1}[e.key];
+    if (by && shown.length) mark((at + by + shown.length) % shown.length);
+    else if (e.key === 'Enter') run(at);
+    else if (e.key !== 'Tab') return;
+    e.preventDefault();
+  });
+}
+
+/* The tour: the first time gitwall starts, and from the App tab. It never changes a setting. */
+
+let step = -1, before = null;
 function tourSteps() {
-  const steps = [['grid', 'Pick a wallpaper', side.w ? 'Try a tile to switch instantly. You’re showing ' + side.w.title + '.' : 'Select a tile or use Add files to bring in a wallpaper.']];
-  if (S.displays.length > 1) steps.push(['displays', 'Choose a screen', 'Choose a display to show the wallpaper there alone, or All displays to fill every screen.']);
-  return steps.concat([
-    ['paused', 'Pause and resume', S.paused ? 'Press Play to resume your wallpapers.' : 'Press Pause to stop motion across all displays. The button beside it changes the panel theme.'],
-    ['fps', 'Adjust motion', 'Try 30 fps to save power or 60 for smoother motion. Use the slider below it to dim the wallpaper.'],
-    ['mouse', 'Try the desktop', 'Turn on mouse interaction to explore PC components, make ripples in Koi Pond or drag the volume knob on Vinyl.'],
-    $('grantsBox').hidden ? ['pauseOnCover', 'Save power', 'Pause behind full-screen apps or on battery. Web wallpaper permissions also appear here when available.']
-      : ['grantsBox', 'Control access', 'Added web wallpapers start offline. Use these switches to decide what this page can access.'],
-    ['cmdk', 'Find a command', 'Press Ctrl K and type a few letters to find a setting or wallpaper. Replay this tour anytime below the tiles.'],
-  ]);
+  const many = S.displays.length > 1, w = current();
+  return [
+    ['desk', null, 'Your desktop is alive', `This is a model of your ${many ? 'displays' : 'display'}, lit by the wallpaper that's playing. Whatever you change in this panel shows up here, and on your real desktop, right away.`],
+    ...(many ? [['desk', null, 'Choose a display', 'Click a display to give it a wallpaper of its own. All displays, below, selects every one, so your next wallpaper plays on them all.']] : []),
+    ['shelf', null, 'Choose a wallpaper', `Click one to play it${many ? ', or drag it onto a display' : ''}. To add your own, drop in a video, picture, web page, shader or Lively zip.`],
+    ['paused', null, 'Take a break', 'One press pauses every wallpaper, and another brings them back.'],
+    ['settings', 'wallpaper', 'Make it yours', `${w ? w.title : 'Each wallpaper'} has its own settings here. Web wallpapers you add start offline, and only get what you allow under Permissions.`],
+    ['settings', 'power', 'Easy on your PC', 'Set how smooth the motion is, and let gitwall rest behind full-screen apps or on battery.'],
+    ['search', null, 'Find anything', 'Press Ctrl K and type a few letters to reach any wallpaper, setting or action. To see this tour again, open the App tab.'],
+  ];
 }
-function showStep(index, move = true) {
+function showStep(to) {
   const steps = tourSteps();
-  if (index >= steps.length) return endTour();
-  tourStep = Math.max(0, index);
-  const [id, title, text] = steps[tourStep], control = $(id);
-  const target = control.closest('.row') || control;
-  document.querySelector('.tourTarget')?.classList.remove('tourTarget');
-  target.classList.add('tourTarget');
-  $('tour').hidden = false;
-  $('tourCount').textContent = (tourStep + 1) + ' / ' + steps.length;
+  if (to >= steps.length) return endTour();
+  step = to;
+  const [, tab, title, text] = steps[step];
+  if (tab) openTab(tab);
+  $('tour').hidden = $('spot').hidden = false;
   $('tourTitle').textContent = title;
-  if ($('tourText').textContent !== text) $('tourText').textContent = text;
-  $('tourBack').disabled = !tourStep;
-  $('tourNext').textContent = tourStep === steps.length - 1 ? 'Finish' : 'Next';
-  if (!move) return;
-  const section = target.closest('details');
-  if (section) section.open = true;
-  $('tourNext').focus({preventScroll: true});
-  positionStep();
+  $('tourText').textContent = text;
+  $('tourCount').textContent = `${step + 1} of ${steps.length}`;
+  $('tourBack').hidden = !step;
+  $('tourNext').textContent = step === steps.length - 1 ? 'Done' : 'Next';
+  $('tourNext').focus();
+  $(steps[step][0]).scrollIntoView({block: 'nearest'});
+  aim();
 }
-function positionStep() {
-  const target = document.querySelector('.tourTarget');
-  if (!target) return;
-  const space = $('tour').offsetHeight + 32;
-  document.body.style.setProperty('--tour-space', space + 'px');
-  const rect = target.getBoundingClientRect();
-  window.scrollBy({top: rect.top - Math.max(12, (innerHeight - space - rect.height) / 2), behavior: 'instant'});
+// Point the spotlight at the step's part of the panel, with the words beside it or above it.
+function aim() {
+  if (step < 0) return;
+  const r = $(tourSteps()[step][0]).getBoundingClientRect(), t = $('tour'), w = t.offsetWidth, h = t.offsetHeight;
+  Object.assign($('spot').style, {left: r.x - 12 + 'px', top: r.y - 12 + 'px', width: r.width + 24 + 'px', height: r.height + 24 + 'px'});
+  const side = r.right + 32 + w < innerWidth ? r.right + 32 : r.x - 32 - w;
+  const [x, y] = side > 0 ? [side, r.y] : [r.x, r.y > h + 48 ? r.y - h - 32 : r.bottom + 32];
+  const keep = (at, room) => Math.max(16, Math.min(at, room - 16)) + 'px';
+  Object.assign(t.style, {left: keep(x, innerWidth - w), top: keep(y, innerHeight - h)});
 }
 function startTour() {
-  if (!S || tourStep >= 0) return;
-  offered = true;
-  previousSection = document.querySelector('details[open]');
-  previousScroll = scrollY;
+  before = {tab: tabNow().id.slice(4), focus: document.activeElement};
   showStep(0);
 }
 function endTour() {
-  tourStep = -1;
-  $('tour').hidden = true;
-  document.querySelector('.tourTarget')?.classList.remove('tourTarget');
-  for (const section of document.querySelectorAll('details')) section.open = section === previousSection;
-  $('startTour').focus({preventScroll: true});
-  scrollTo(0, previousScroll);
-  if (!S.tourSeen) send({cmd: 'opt', key: 'tourSeen', value: true});
+  step = -1;
+  $('tour').hidden = $('spot').hidden = true;
+  openTab(before.tab);
+  before.focus?.focus();
+  if (!S.tourSeen) opt('tourSeen', true);
 }
 on($('startTour'), 'click', startTour);
-on($('skipTour'), 'click', endTour);
-on($('tourNext'), 'click', () => showStep(tourStep + 1));
-on($('tourBack'), 'click', () => showStep(tourStep - 1));
-on(window, 'resize', positionStep);
-new ResizeObserver(positionStep).observe($('tour'));
-on($('paused'), 'click', () => send({cmd: 'opt', key: 'paused', value: !S.paused}));
-on($('theme'), 'click', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'}));
-on($('brightness'), 'input', e => { dial(e.target); send({cmd: 'opt', key: 'brightness', value: +e.target.value}); });
-on($('folder'), 'click', () => send({cmd: 'folder'}));
-on($('desktopShortcut'), 'click', e => { send({cmd: 'desktopShortcut'}); e.target.textContent = 'Added'; });
-hold($('remove'), () => send({cmd: 'remove'}));
-hold($('quit'), () => send({cmd: 'quit'}));
-on($('rotate'), 'click', e => { const b = e.target.closest('button'); if (b) send({cmd: 'opt', key: 'rotate', value: +b.dataset.v}); });
-// The frame-rate dial clings to its marks: 30, 60, 120 and Max (the right end).
-on($('fps'), 'input', e => {
-  const near = MARKS.find(m => Math.abs(m - e.target.value) <= 6);
-  if (near) e.target.value = near;
-  dial(e.target);
-});
-on($('fps'), 'change', e => send({cmd: 'opt', key: 'fps', value: +e.target.value === MAX_FPS ? 0 : +e.target.value}));
-on($('displays'), 'click', e => {
-  const b = e.target.closest('button');
-  if (b) { sel = b.dataset.name; send({cmd: 'show', display: sel, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0]?.id}); }
-});
-on($('grid'), 'click', e => {
-  const card = e.target.closest('.card');
-  if (card && card.dataset.i) send({cmd: 'set', display: sel, id: S.wallpapers[+card.dataset.i].id});
-  else if (card) send({cmd: 'add'});
-});
-on($('grants'), 'change', e => send({cmd: 'grant', id: side.w.id, key: e.target.dataset.grant, value: e.target.checked}));
-on($('side'), 'change', e => { if (e.target.dataset.n) prop(+e.target.dataset.n, e.target); });
-on($('side'), 'input', e => { const out = $(e.target.id + '_v'); if (out) out.textContent = e.target.value; });
-on($('side'), 'click', e => {
-  const b = e.target.closest('button');
-  if (b && b.dataset.press) send({cmd: 'prop', id: side.w.id, key: side.keys[+b.dataset.press], value: true, once: true});
-  else if (b && b.dataset.reset) send({cmd: 'reset', id: side.w.id});
-});
-// Esc closes the command box, or else a document, then the walkthrough or the open section.
-on(document, 'keydown', e => {
-  if (e.key !== 'Escape' || !$('palette').hidden) return;
-  if (!$('doc').hidden) { $('doc').hidden = true; return; }
-  if (tourStep >= 0) { endTour(); return; }
-  const open = document.querySelector('details[open]');
-  if (open) { open.open = false; open.querySelector('summary').focus(); }
-});
-
-// Whether the panel is showing its dark colors, whichever way the theme was chosen.
-const dark = () => S.theme === 'dark' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-
-// Brightness and frame rate: the fill follows the dot, and a label says what it is set to.
-function dial(input) {
-  const {min, max, value} = input;
-  input.style.setProperty('--fill', (value - min) / (max - min) * 100 + '%');
-  if (input.id === 'fps') $('fpsv').textContent = +value === MAX_FPS ? 'Max' : value + ' fps';
-  else if (input.id === 'brightness') $('brightnessv').textContent = Math.round(value * 100) + '%';
-}
-
-// Marks under the frame-rate dial, each centred on where the dot sits at that rate.
-for (const m of MARKS) {
-  const mark = document.createElement('span'), at = (m - 30) / (MAX_FPS - 30);
-  mark.textContent = m === MAX_FPS ? 'Max' : m;
-  mark.style.left = at * 100 + '%';
-  mark.style.translate = -at * 100 + '% 0';
-  $('marks').append(mark);
-}
-
-// Switches can be dragged as well as clicked. The dot follows the pointer with resistance, slow at
-// either end and quick through the middle, and lands on the side it is nearer to when let go.
-{
-  let drag = null, caught = false;
-  const sw = e => e.target.closest && e.target.closest('.sw');
-  on(document, 'pointerdown', e => {
-    const el = sw(e);
-    if (el && !e.button) drag = {el, x: e.clientX, from: el.checked ? 1 : 0, at: null};
-  });
-  on(document, 'pointermove', e => {
-    if (!drag || (drag.at === null && Math.abs(e.clientX - drag.x) < 4)) return;
-    drag.at = Math.min(1, Math.max(0, drag.from + (e.clientX - drag.x) / 18));
-    drag.el.classList.add('drag');
-    drag.el.style.setProperty('--p', drag.at * drag.at * (3 - 2 * drag.at));
-  });
-  const end = e => {
-    if (!drag) return;
-    const {el, at} = drag;
-    drag = null;
-    el.classList.remove('drag');
-    el.style.removeProperty('--p');
-    if (at === null || e.type === 'pointercancel') return;
-    caught = true;
-    if (el.checked !== at > 0.5) { el.checked = at > 0.5; el.dispatchEvent(new Event('change', {bubbles: true})); }
-  };
-  on(document, 'pointerup', end); on(document, 'pointercancel', end);
-  // The click that ends a drag must not flip the switch again.
-  on(document, 'click', e => { if (caught && sw(e)) e.preventDefault(); caught = false; }, true);
-}
-
-// Runs `done` once the button is held for 0.8 s, by mouse, touch, Enter or Space.
-function hold(b, done) {
-  let timer;
-  const start = e => {
-    if (timer || (e.type === 'keydown' ? e.repeat || (e.key !== 'Enter' && e.key !== ' ') : e.button)) return;
-    if (e.type === 'keydown') e.preventDefault();
-    b.classList.add('holding');
-    timer = setTimeout(() => { stop(); done(); }, 800);
-  };
-  const stop = () => { clearTimeout(timer); timer = null; b.classList.remove('holding'); };
-  on(b, 'pointerdown', start); on(b, 'keydown', start);
-  for (const t of ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur']) on(b, t, stop);
-}
-
-// Mouse only: buttons lean toward the pointer.
-if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
-  let near = null;
-  const lean = b => { if (near && near !== b) near.style.translate = ''; near = b; };
-  on(document, 'pointermove', e => {
-    const b = e.pointerType === 'mouse' && !still.matches && e.target.closest('button');
-    lean(b || null);
-    if (!b) return;
-    const r = b.getBoundingClientRect(), d = (p, mid) => Math.max(-3, Math.min(3, (p - mid) * 0.15));
-    b.style.translate = `${d(e.clientX, r.x + r.width / 2)}px ${d(e.clientY, r.y + r.height / 2)}px`;
-  });
-  on(document, 'pointerleave', () => lean(null));
-}
-
-// The page stretches a little past its top and bottom, and springs back.
-{
-  let pull = 0, settle;
-  // Whether `el`, or what it sits in, can still scroll by `dy`.
-  const scrolls = (el, dy) => {
-    for (; el; el = el.parentElement) {
-      const room = el.scrollHeight - el.clientHeight;
-      if (room > 1 && (dy < 0 ? el.scrollTop > 0 : el.scrollTop < room - 1) && el !== document.body && el !== document.documentElement) return true;
-    }
-    const page = document.scrollingElement;
-    return dy < 0 ? page.scrollTop > 0 : page.scrollTop < page.scrollHeight - page.clientHeight - 1;
-  };
-  on(window, 'wheel', e => {
-    if (still.matches || scrolls(e.target, e.deltaY)) return;
-    pull = Math.max(-60, Math.min(60, pull - e.deltaY * 0.2 * (1 - Math.abs(pull) / 72)));
-    $('page').classList.add('pull');
-    $('page').style.translate = `0 ${pull}px`;
-    clearTimeout(settle);
-    settle = setTimeout(() => { pull = 0; $('page').classList.remove('pull'); $('page').style.translate = ''; }, 140);
-  }, {passive: true});
-}
-
-// A document gitwall carries inside the exe, sent when asked for: the large ones stay out of the state.
-function showDoc(title, text) {
-  $('docTitle').textContent = title;
-  $('docText').textContent = text;
-  $('docText').scrollTop = 0;
-  $('doc').hidden = false;
-  $('docClose').focus();
-}
-
-function render(state) {
-  S = state;
-  document.documentElement.dataset.theme = S.theme;
-  // The display the wallpaper is on: all, or the one that has it alone. Otherwise the last pick.
-  const lit = S.displays.filter(d => d.wallpaper);
-  if (lit.length === S.displays.length && new Set(lit.map(d => d.wallpaper)).size === 1) sel = '*';
-  else if (lit.length === 1) sel = lit[0].name;
-  else if (sel !== '*' && !S.displays.some(d => d.name === sel)) sel = '*';
-  for (const k of ['pauseOnCover', 'pauseOnBattery', 'autostart', 'icons', 'clock', 'calendar', 'mouse']) $(k).checked = S[k];
-  // One clear primary action: Resume, while paused.
-  $('paused').classList.toggle('resume', S.paused);
-  $('paused').setAttribute('aria-label', S.paused ? 'Resume' : 'Pause');
-  $('theme').classList.toggle('light', !dark());
-  $('theme').setAttribute('aria-label', dark() ? 'Switch to light theme' : 'Switch to dark theme');
-  $('version').textContent = 'v' + S.version;
-  for (const [input, value] of [[$('brightness'), S.brightness], [$('fps'), S.fps || MAX_FPS]]) {
-    if (document.activeElement !== input) { input.value = value; dial(input); }
-  }
-  const choices = (list, now) => list.map(([v, t]) => `<button aria-pressed="${now === v}" data-v="${v}">${t}</button>`).join('');
-  $('rotate').innerHTML = choices([[0, 'Off'], [60, '1 hour'], [180, '3 hours'], [1440, '24 hours']], S.rotate);
-  const chips = S.displays.length > 1 ? [{name: '*', label: 'All displays'}, ...S.displays] : [];
-  $('displays').innerHTML = chips.map(d =>
-    `<button aria-pressed="${d.name === sel}" data-name="${esc(d.name)}">${esc(d.label)}</button>`).join('');
-  const cur = (S.displays.find(d => d.name === sel) || lit[0] || {}).wallpaper;
-  $('grid').innerHTML = S.wallpapers.map((w, i) => `<button class="card" aria-pressed="${w.id === cur}" data-i="${i}">
-      ${w.kind === 'video' && w.thumb ? `<video src="${esc(w.thumb)}#t=1" muted preload="metadata"></video>`
-        : w.thumb ? `<img src="${esc(w.thumb)}" alt="" loading="lazy">` : `<span class="img">${esc(w.kind)}</span>`}
-      <span class="t" title="${esc(w.title)}">${esc(w.title)}</span></button>`).join('')
-    + '<button class="card add"><b aria-hidden="true">+</b>Add files</button>';
-  side(S.wallpapers.find(w => w.id === cur));
-  if (!offered && !S.tourSeen) startTour();
-  else if (tourStep >= 0) showStep(tourStep, false);
-}
-
-function side(w) {
-  side.w = w;
-  const G = w && Object.hasOwn(S.permissions, w.id) && S.permissions[w.id];
-  $('grantsBox').hidden = !G;
-  $('grants').innerHTML = G ? Object.keys(GRANTS).filter(k => G.asks[k]).map(k =>
-    `<label class="row"><span>${GRANTS[k]}</span><input type="checkbox" class="sw" data-grant="${k}" ${G.has[k] ? 'checked' : ''}></label>`).join('') : '';
-  const P = (w && w.props) || {};
-  $('sideBox').hidden = !Object.keys(P).length;
-  if (!w) return;
-  $('sideTitle').textContent = w.title + ' settings';
-  const vals = S.values[w.id] || {};
-  let h = '';
-  side.keys = Object.keys(P);
-  side.keys.forEach((k, n) => {
-    // Controls refer to a setting by its position, so any setting name is safe in them.
-    const p = P[k];
-    if (!p || (p.type === 'dropdown' && !Array.isArray(p.items))) return;
-    const v = vals[k] ?? p.value, id = 'p_' + n, at = `id="${id}" data-n="${n}"`;
-    switch (p.type) {
-      case 'slider': h += `<label class="p" for="${id}">${esc(p.text)} <b id="${id}_v">${esc(v)}</b></label>
-        <input type="range" ${at} min="${esc(p.min)}" max="${esc(p.max)}" step="${esc(p.step || 1)}" value="${esc(v)}">`; break;
-      case 'checkbox': h += `<label class="row"><span>${esc(p.text)}</span><input type="checkbox" class="sw" ${at} ${v ? 'checked' : ''}></label>`; break;
-      case 'dropdown': h += `<label class="p" for="${id}">${esc(p.text)}</label><select ${at}>${(p.items || []).map((t, i) =>
-          `<option value="${i}" ${i == v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`; break;
-      case 'color': h += `<label class="row"><span>${esc(p.text)}</span><input type="color" ${at} value="${esc(v)}"></label>`; break;
-      case 'textbox': h += `<label class="p" for="${id}">${esc(p.text)}</label><input type="text" ${at} value="${esc(v)}">`; break;
-      case 'button': h += `<div class="row"><button data-press="${n}">${esc(p.value || p.text)}</button></div>`; break;
-      case 'label': h += `<p>${esc(p.value)}</p>`; break;
-    }
-  });
-  $('side').innerHTML = h + '<div class="row"><button data-reset="1">Reset to defaults</button></div>';
-}
-
-// The command box (Ctrl K): everything in the panel, reachable from the keyboard.
-{
-  let list = [], shown = [], at = 0, back = null;
-  const toggle = (key, name) => [`Turn ${name} ${S[key] ? 'off' : 'on'}`, () => send({cmd: 'opt', key, value: !S[key]})];
-  const commands = () => [
-    [S.paused ? 'Resume' : 'Pause', () => send({cmd: 'opt', key: 'paused', value: !S.paused})],
-    [dark() ? 'Switch to light theme' : 'Switch to dark theme', () => send({cmd: 'opt', key: 'theme', value: dark() ? 'light' : 'dark'})],
-    ...(S.displays.length > 1 ? [['All displays', '*'], ...S.displays.map(d => [d.label, d.name])].map(([t, name]) =>
-      [`Show on ${t}`, () => { sel = name; send({cmd: 'show', display: name, id: (S.displays.find(d => d.wallpaper) || {}).wallpaper || S.wallpapers[0]?.id}); }]) : []),
-    ...S.wallpapers.map(w => [`Wallpaper: ${w.title}`, () => send({cmd: 'set', display: sel, id: w.id})]),
-    ...[30, 60, 120, 0].map(f => [`Frame rate: ${f || 'Max'}${f ? ' fps' : ''}`, () => send({cmd: 'opt', key: 'fps', value: f})]),
-    ['Brightness up', () => send({cmd: 'opt', key: 'brightness', value: Math.min(1, +(S.brightness + 0.1).toFixed(2))})],
-    ['Brightness down', () => send({cmd: 'opt', key: 'brightness', value: Math.max(0.1, +(S.brightness - 0.1).toFixed(2))})],
-    toggle('icons', 'desktop icons'), toggle('clock', 'the clock'), toggle('calendar', 'the calendar'), toggle('mouse', 'mouse reaction'),
-    toggle('pauseOnCover', 'pause behind full-screen apps'), toggle('pauseOnBattery', 'pause on battery'), toggle('autostart', 'start with Windows'),
-    ...[[0, 'Off'], [60, '1 hour'], [180, '3 hours'], [1440, '24 hours']].map(([m, t]) => [`Change wallpaper: ${t}`, () => send({cmd: 'opt', key: 'rotate', value: m})]),
-    ['Take a tour', startTour],
-    ['Open the wallpaper folder', () => send({cmd: 'folder'})],
-    ['Add wallpaper files', () => send({cmd: 'add'})],
-    ['Add a desktop shortcut', () => send({cmd: 'desktopShortcut'})],
-    ['Open wallpaper settings', () => section($('settingsBox'))],
-    ['Open more settings', () => section($('settingsBox').nextElementSibling)],
-    ['Quit gitwall', () => send({cmd: 'quit'})],
-  ];
-  const section = d => { d.open = true; d.querySelector('summary').focus(); };
-  const draw = () => {
-    const words = $('q').value.toLowerCase().split(/\s+/).filter(Boolean);
-    shown = list.filter(([t]) => words.every(w => t.toLowerCase().includes(w)));
-    at = Math.min(at, Math.max(0, shown.length - 1));
-    $('cmds').innerHTML = shown.map(([t], i) => `<li role="option" id="c${i}" aria-selected="${i === at}" data-i="${i}">${esc(t)}</li>`).join('');
-    $('q').setAttribute('aria-activedescendant', shown.length ? 'c' + at : '');
-    const li = $('cmds').children[at];
-    if (li) li.scrollIntoView({block: 'nearest'});
-  };
-  const close = () => { $('palette').hidden = true; if (back) back.focus(); };
-  const run = i => { const f = shown[i]; if (!f) return; close(); f[1](); };
-  const open = () => {
-    if (!S) return;
-    back = document.activeElement; list = commands(); at = 0;
-    $('q').value = '';
-    $('palette').hidden = false;
-    draw(); $('q').focus();
-  };
-  on($('cmdk'), 'click', open);
-  on($('q'), 'input', () => { at = 0; draw(); });
-  on($('cmds'), 'click', e => { const li = e.target.closest('li'); if (li) run(+li.dataset.i); });
-  on($('palette'), 'pointerdown', e => { if (e.target === $('palette')) close(); });
-  on(document, 'keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('palette').hidden ? open() : close(); return; }
-    if ($('palette').hidden) return;
-    const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
-    if (step) { e.preventDefault(); at = (at + step + shown.length) % (shown.length || 1); draw(); }
-    else if (e.key === 'Enter') { e.preventDefault(); run(at); }
-    else if (e.key === 'Escape') { e.preventDefault(); close(); }
-    else if (e.key === 'Tab') { e.preventDefault(); $('q').focus(); }
-  });
-}
-
-function prop(n, el) {
-  const k = side.keys[n], p = side.w.props[k];
-  const value = p.type === 'checkbox' ? el.checked : (p.type === 'slider' || p.type === 'dropdown') ? +el.value : el.value;
-  send({cmd: 'prop', id: side.w.id, key: k, value});
-}
+on($('tourSkip'), 'click', endTour);
+on($('tourNext'), 'click', () => showStep(step + 1));
+on($('tourBack'), 'click', () => showStep(step - 1));
+on(document, 'keydown', e => { if (e.key === 'Escape' && step >= 0 && !document.querySelector('dialog[open]')) endTour(); });
+on(document, 'scroll', aim, true);
 
 send({cmd: 'ready'});

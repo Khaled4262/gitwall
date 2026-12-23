@@ -99,9 +99,9 @@ fn main() {
 
     let cfg = config::Config::load();
     let open = MenuItem::new("Open gitwall", true, None);
-    let pause = CheckMenuItem::new("Pause", true, cfg.paused, None);
+    let pause = CheckMenuItem::new("Pause wallpapers", true, cfg.paused, None);
     let reload = MenuItem::new("Reload wallpapers", true, None);
-    let quit = MenuItem::new("Quit", true, None);
+    let quit = MenuItem::new("Quit gitwall", true, None);
     let menu = Menu::with_items(&[&open, &pause, &reload, &PredefinedMenuItem::separator(), &quit]).expect("tray menu");
     let mut tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
