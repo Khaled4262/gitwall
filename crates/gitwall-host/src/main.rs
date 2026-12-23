@@ -141,7 +141,9 @@ fn main() {
             TaoEvent::UserEvent(Event::Feed(feed)) => app.handle_feed(feed),
             TaoEvent::UserEvent(Event::ViewFailed(host)) => app.view_failed(host),
             TaoEvent::UserEvent(Event::Dropped(files)) => app.import(&files),
-            TaoEvent::UserEvent(Event::Decided { id, files, allowed }) => app.decided(id, files, allowed),
+            TaoEvent::UserEvent(Event::Decided { id, files, allowed, internet }) => {
+                app.decided(id, files, allowed, internet)
+            }
             TaoEvent::UserEvent(Event::TrayClick) => app.open_panel(target, true),
             TaoEvent::UserEvent(Event::Signal(Signal::Open)) => app.open_panel(target, false),
             TaoEvent::UserEvent(Event::Signal(Signal::Quit)) => {

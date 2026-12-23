@@ -50,7 +50,12 @@ impl Wallpaper {
     /// The fingerprint of the wallpaper's files now (see `consent`), if it is a web page. It reads
     /// every file, so it is taken only when needed.
     pub fn fingerprint(&self) -> String {
-        if self.kind == Kind::Web { consent::fingerprint(&walls_dir().join(&self.id)) } else { String::new() }
+        match self.kind {
+            Kind::Web => consent::fingerprint(&walls_dir().join(&self.id)),
+            // A website is decided on by its address, as its pages can change at any time.
+            Kind::Url => consent::sha256(self.url.as_bytes()),
+            _ => String::new(),
+        }
     }
 }
 
@@ -477,7 +482,19 @@ fn https_link(url: &str) -> Option<&str> {
     };
     let named =
         host.split('.').all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'));
-    (named && !url.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(url)
+    (named && public_name(host) && !url.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(url)
+}
+
+/// Whether `host` is a name on the public internet: not an address (a top-level name never starts
+/// with a digit, which also refuses `127.1`, `2130706433` and `0x7f000001`), not a name with no
+/// dot, and not one that only means this PC or a local network.
+fn public_name(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    let last = host.rsplit('.').next().unwrap_or_default();
+    host.contains('.')
+        && !last.starts_with(|c: char| c.is_ascii_digit())
+        && !["localhost", "local", "internal", "lan", "home", "corp", "intranet", "arpa", "example", "invalid", "test"]
+            .contains(&last)
 }
 
 #[cfg(test)]
@@ -656,6 +673,15 @@ mod tests {
             "https://example.com:port",
             "https://example..com",
             "https://[::1]/",
+            "https://127.0.0.1:8443/",
+            "https://192.168.1.1/",
+            "https://2130706433/",
+            "https://0x7f000001/",
+            "https://127.1/",
+            "https://localhost/",
+            "https://printer.local/",
+            "https://router/",
+            "https://app.internal/",
             r"\\server\share",
             "https://example.com/\n",
         ] {

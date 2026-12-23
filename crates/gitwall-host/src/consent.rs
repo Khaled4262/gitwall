@@ -33,7 +33,7 @@ pub fn asks(w: &Wallpaper) -> bool {
 /// Whether to ask the user about `w`: it asks for live data and they haven't decided for `files`,
 /// the fingerprint of its files now.
 pub fn undecided(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
-    asks(w) && !files.is_empty() && grant.is_none_or(|g| g.files != files)
+    (asks(w) || w.kind == Kind::Url) && !files.is_empty() && grant.is_none_or(|g| g.files != files)
 }
 
 /// The live data `w` gets of what it asks for. Shaders and scenes are drawn by gitwall, so the
@@ -51,12 +51,11 @@ pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
     }
 }
 
-/// Whether `w` may use the internet: a website may, a web page once the user allowed it for
-/// `files`, and nothing else needs to.
+/// Whether `w` may use the internet: a web page or a website once the user allowed it for `files`
+/// (a website's address), and nothing else needs to.
 pub fn online(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
     match w.kind {
-        Kind::Url => true,
-        Kind::Web => grant.is_some_and(|g| matches_files(g, files) && g.internet),
+        Kind::Web | Kind::Url => grant.is_some_and(|g| matches_files(g, files) && g.internet),
         _ => false,
     }
 }
@@ -340,7 +339,11 @@ mod tests {
         // Changed files take it back.
         assert!(!online(&page, Some(&grant), "b"));
         assert!(!online(&page, Some(&Grant { files: "a".into(), ..Grant::default() }), "a"));
-        assert!(online(&wallpaper("example.com.url", Kind::Url, Feeds::default()), None, ""));
+        let site = wallpaper("example.com.url", Kind::Url, Feeds::default());
+        assert!(!online(&site, None, "a"), "a website waits for the user's answer");
+        assert!(undecided(&site, None, "a"));
+        assert!(online(&site, Some(&grant), "a"));
+        assert!(!online(&site, Some(&grant), "b"), "another address needs a new answer");
         assert!(!online(&wallpaper("clip.mp4", Kind::Video, Feeds::default()), Some(&grant), ""));
     }
 
@@ -354,7 +357,8 @@ mod tests {
         let quiet = wallpaper("quiet", Kind::Web, Feeds::default());
         assert!(!undecided(&quiet, None, "a"));
         let site = wallpaper("example.com.url", Kind::Url, SYSTEM_AND_MUSIC);
-        assert!(!undecided(&site, None, "a"));
+        // A website is asked about its address, never about live data.
+        assert!(undecided(&site, None, "a"));
         assert_eq!(allowed(&site, Some(&all), "a"), Feeds::default());
         let shader = wallpaper("bars", Kind::Shader, Feeds { audio: true, ..Feeds::default() });
         assert!(!undecided(&shader, None, ""));

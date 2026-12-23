@@ -50,6 +50,8 @@ pub enum Event {
         id: String,
         files: String,
         allowed: Feeds,
+        /// For a website: whether it may load at all.
+        internet: bool,
     },
 }
 
@@ -532,6 +534,10 @@ impl App {
     }
 
     fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Option<WebView> {
+        // A website loads only once the user said yes to its address.
+        if w.kind == Kind::Url && !online {
+            return None;
+        }
         let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &page_settings(&self.cfg).to_string());
         let settings = js_text(&Value::Object(self.cfg.values(w)));
         let track = if w.feeds.music {
@@ -937,32 +943,43 @@ impl App {
         if !self.asking.insert(w.id.clone()) {
             return;
         }
-        let text = format!(
-            "The wallpaper \"{}\" asks to see:\n\n{}\n\nAllow it? You can change this later under Wallpaper \
-             permissions in the gitwall panel.",
-            w.title,
-            consent::describe(w.feeds)
-        );
+        // A title is the wallpaper author's: keep it to one short line.
+        let title: String = w.title.chars().filter(|c| !c.is_control()).take(60).collect();
+        let site = w.kind == Kind::Url;
+        let text = if site {
+            format!(
+                "The wallpaper \"{title}\" is a website:\n\n{}\n\nIt uses the internet, sees your IP address, \
+                 and its owner can change what it shows at any time. Show it?",
+                w.url.chars().take(200).collect::<String>()
+            )
+        } else {
+            format!(
+                "The wallpaper \"{title}\" asks to see:\n\n{}\n\nAllow it? You can change this later under \
+                 Wallpaper permissions in the gitwall panel.",
+                consent::describe(w.feeds)
+            )
+        };
         let (proxy, id, asks) = (self.proxy.clone(), w.id.clone(), w.feeds);
         std::thread::spawn(move || {
-            let allowed = if consent::ask(&text) { asks } else { Feeds::default() };
-            let _ = proxy.send_event(Event::Decided { id, files, allowed });
+            let yes = consent::ask(&text);
+            let allowed = if yes && !site { asks } else { Feeds::default() };
+            let _ = proxy.send_event(Event::Decided { id, files, allowed, internet: yes && site });
         });
     }
 
     /// Keep the user's answer to `ask`. A wallpaper waits for it without live data, so it starts
     /// over only to get some.
-    pub fn decided(&mut self, id: String, files: String, allowed: Feeds) {
+    pub fn decided(&mut self, id: String, files: String, allowed: Feeds, website: bool) {
         self.asking.remove(&id);
         if !self.lib.iter().any(|w| w.id == id && w.fingerprint() == files) {
             self.restart(&id);
             self.push_state();
             return;
         }
-        let internet = self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
+        let internet = website || self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
         self.cfg.grants.insert(id.clone(), Grant { files, allowed, internet });
         self.cfg.save();
-        if allowed != Feeds::default() {
+        if allowed != Feeds::default() || website {
             self.restart(&id);
         }
         self.push_state();
@@ -1103,7 +1120,8 @@ impl App {
             problems.push(format!("Couldn't add {id}: {why}"));
         }
         for id in &added {
-            if let Some(w) = self.lib.iter().find(|w| &w.id == id && consent::asks(w)).cloned() {
+            if let Some(w) = self.lib.iter().find(|w| &w.id == id && (consent::asks(w) || w.kind == Kind::Url)).cloned()
+            {
                 let files = w.fingerprint();
                 if consent::undecided(&w, self.cfg.grants.get(id), &files) {
                     self.ask(&w, files);
