@@ -153,7 +153,7 @@ fn main() {
                 if id == *open.id() {
                     app.open_panel(target, false);
                 } else if id == *pause.id() {
-                    app.set_option("paused", &serde_json::Value::Bool(!app.is_paused()));
+                    app.set_option("paused", &serde_json::Value::Bool(!app.is_paused()), false);
                 } else if id == *reload.id() {
                     app.reload();
                 } else if id == *quit.id() {

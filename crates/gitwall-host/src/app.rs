@@ -1016,11 +1016,12 @@ impl App {
     pub fn handle_ipc(&mut self, msg: &str) {
         let m: Value = serde_json::from_str(msg).unwrap_or_default();
         let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+        let once = m["once"].as_bool().unwrap_or(false);
         match m["cmd"].as_str().unwrap_or_default() {
             "ready" => self.rescan(),
             "set" => self.set_wallpaper(&text("display"), &text("id"), false),
             "show" => self.set_wallpaper(&text("display"), &text("id"), true),
-            "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], m["once"].as_bool().unwrap_or(false)),
+            "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], once),
             "reset" => {
                 let id = text("id");
                 self.cfg.props.remove(&id);
@@ -1032,7 +1033,7 @@ impl App {
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
             }
-            "opt" => return self.set_option(&text("key"), &m["value"]),
+            "opt" => return self.set_option(&text("key"), &m["value"], once),
             "grant" => self.set_grant(&text("id"), &text("key"), m["value"].as_bool().unwrap_or(false)),
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
@@ -1157,7 +1158,9 @@ impl App {
         (self.lib, self.skipped) = library::scan();
     }
 
-    pub fn set_option(&mut self, key: &str, value: &Value) {
+    /// Change one of gitwall's own settings. With `once`, as while its slider moves, the wallpapers
+    /// show it but it isn't saved yet.
+    pub fn set_option(&mut self, key: &str, value: &Value, once: bool) {
         let on = value.as_bool().unwrap_or(false);
         let c = &mut self.cfg;
         match key {
@@ -1196,8 +1199,11 @@ impl App {
             },
             _ => return,
         }
-        self.cfg.save();
         self.push_overlay();
+        if once {
+            return;
+        }
+        self.cfg.save();
         self.apply_pause();
         self.push_state();
     }

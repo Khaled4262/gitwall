@@ -7,6 +7,8 @@ const $ = id => document.getElementById(id);
 const send = m => window.ipc.postMessage(JSON.stringify(m));
 const opt = (key, value) => send({cmd: 'opt', key, value});
 const on = (target, type, f, o) => target.addEventListener(type, f, o);
+// Writing the same text again would lay it out again.
+const say = (n, text) => { if (n.textContent !== String(text)) n.textContent = text; };
 const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const inside = (r, e) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
@@ -46,7 +48,7 @@ function draw() {
   put($('brightness'), S.brightness);
   put($('fps'), S.fps || MAX_FPS);
   for (const id of ['rotate', 'theme']) for (const b of $(id).children) b.ariaPressed = b.dataset.v === String(S[id]);
-  $('version').textContent = 'Version ' + S.version;
+  say($('version'), 'Version ' + S.version);
   if (step >= 0) aim();
 }
 
@@ -66,14 +68,15 @@ function art(w) {
     const b = blank();
     for (const lamp of lamps) if (lamp.art === n) lamp.art = b;
     n.replaceWith(b);
-    glow();
+    relight();
   };
-  n.onload = n.onloadeddata = glow;
+  n.onload = n.onloadeddata = n.onseeked = () => { if ([...lamps].some(lamp => lamp.art === n)) relight(); };
   return n;
 }
 const hue = w => [...w.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
 const screens = new Map(); // display name -> its model on the desk
+let placed = '';
 function drawDesk() {
   const D = S.displays, left = Math.min(...D.map(d => d.x)), top = Math.min(...D.map(d => d.y));
   const W = Math.max(...D.map(d => d.x + d.w)) - left, H = Math.max(...D.map(d => d.y + d.h)) - top;
@@ -95,16 +98,19 @@ function drawDesk() {
     s.node.ariaPressed = D.length > 1 && (sel === '*' || sel === d.name);
     s.node.ariaLabel = `${d.label}: ${w ? w.title : 'no wallpaper'}`;
     s.node.classList.toggle('none', !w);
-    part('.num').textContent = D.length > 1 ? i + 1 : '';
+    say(part('.num'), D.length > 1 ? i + 1 : '');
     part('.dim').style.opacity = w ? 1 - S.brightness * (S.paused ? 0.5 : 1) : 0;
     part('.shortcuts').classList.toggle('off', !S.icons || !d.primary);
     part('.pointer').classList.toggle('off', !S.mouse || !d.primary || !w);
     part('.cards').classList.toggle('off', !d.primary || !w);
     part('.cards b').hidden = !S.clock;
-    part('.cards b').textContent = new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}).replace(/ ?[AP]M/i, '');
+    if (S.clock) say(part('.cards b'), new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}).replace(/ ?[AP]M/i, ''));
     part('.cards i').hidden = !S.calendar;
     if (s.id !== d.wallpaper) hang(s, w, d.wallpaper);
   });
+  // Where the light falls depends on where the displays stand, and its color on the wall's.
+  const place = JSON.stringify([D.map(d => [d.x, d.y, d.w, d.h]), dark()]);
+  if (place !== placed) { placed = place; relight(); }
   glow();
 }
 
@@ -121,40 +127,61 @@ function hang(s, w, id) {
 }
 
 // The light the screens throw on the wall: a blurred copy of each, drawn small and stretched over
-// the panel, which costs next to nothing. It is drawn only while something changes.
-const lamps = new Set(), light = $('light').getContext('2d');
-let level = 0, last = 0, frame = 0;
+// the panel, which costs next to nothing. The copies are kept, and the light is drawn only while
+// something changes.
+const lamps = new Set(), light = $('light').getContext('2d'), {width: LW, height: LH} = light.canvas;
+let level = 0, last = 0, frame = 0, fade = null;
 function glow() {
   frame ||= requestAnimationFrame(now => { last = now; shine(now); });
 }
+// Blur the pictures again: one has loaded, the displays have moved, or the wall has changed color.
+function relight() {
+  fade = null;
+  for (const lamp of lamps) lamp.halos = null;
+  if (S) glow();
+}
+// A lamp's light, close around its screen and wide over the wall.
+function halos({screen, art, w}) {
+  const r = screen.getBoundingClientRect(), kx = LW / innerWidth, ky = LH / innerHeight;
+  return [[1.15, 6], [2.4, 20]].map(([grow, blur]) => {
+    const g = new OffscreenCanvas(LW, LH).getContext('2d'), bw = r.width * kx * grow, bh = r.height * ky * grow;
+    const box = [(r.x + r.width / 2) * kx - bw / 2, (r.y + scrollY + r.height / 2) * ky - bh / 2, bw, bh];
+    g.filter = `blur(${blur}px) saturate(1.5) brightness(${dark() ? 1.15 : 2.1})`;
+    if (art.naturalWidth || art.videoWidth) g.drawImage(art, ...box);
+    else if (art.textContent) { g.fillStyle = `oklch(.5 .14 ${hue(w)})`; g.fillRect(...box); }
+    return g.canvas;
+  });
+}
 function shine(now) {
-  const {width, height} = light.canvas, kx = width / innerWidth, ky = height / innerHeight;
   const step = still.matches ? 1 : (now - last) / 700, goal = S.brightness * (S.paused ? 0.35 : 1);
   const ease = (from, to) => from + Math.max(-step, Math.min(step, to - from));
   // On a white wall by day, light only tints: paler, and less of it.
-  const [bright, strength] = dark() ? [1.15, 1] : [2.1, 0.6];
+  const strength = dark() ? 1 : 0.6;
   last = now;
+  if (fade && level === goal && [...lamps].every(lamp => lamp.halos && lamp.on === lamp.goal)) { frame = 0; return; }
   level = ease(level, goal);
   let busy = level !== goal;
-  light.clearRect(0, 0, width, height);
   light.globalCompositeOperation = 'lighter';
+  light.clearRect(0, 0, LW, LH);
   for (const lamp of lamps) {
     lamp.on = ease(lamp.on, lamp.goal);
     busy ||= lamp.on !== lamp.goal;
     if (!lamp.on && !lamp.goal) { lamps.delete(lamp); continue; }
-    const r = lamp.screen.getBoundingClientRect();
-    for (const [grow, blur, alpha] of [[1.15, 6, 0.6], [2.4, 20, 0.6]]) {
-      const w = r.width * kx * grow, h = r.height * ky * grow;
-      light.filter = `blur(${blur}px) saturate(1.5) brightness(${bright})`;
-      light.globalAlpha = level * lamp.on * alpha * strength;
-      const box = [(r.x + r.width / 2) * kx - w / 2, (r.y + scrollY + r.height / 2) * ky - h / 2, w, h];
-      if (lamp.art.naturalWidth || lamp.art.videoWidth) light.drawImage(lamp.art, ...box);
-      else if (lamp.art.textContent) { light.fillStyle = `oklch(.5 .14 ${hue(lamp.w)})`; light.fillRect(...box); }
-    }
+    light.globalAlpha = level * lamp.on * 0.6 * strength;
+    for (const halo of lamp.halos ??= halos(lamp)) light.drawImage(halo, 0, 0);
   }
+  // The light fades behind the title bar and the title, so a bright wallpaper leaves them readable.
+  if (!fade) {
+    fade = light.createLinearGradient(0, 0, 0, LH);
+    for (const [at, alpha] of [[48 / innerHeight, 0.6], [0.22, 1], [0.55, 1], [0.78, 0.4]]) fade.addColorStop(at, `rgb(0 0 0/${alpha})`);
+  }
+  light.globalCompositeOperation = 'destination-in';
+  light.globalAlpha = 1;
+  light.fillStyle = fade;
+  light.fillRect(0, 0, LW, LH);
   frame = busy ? requestAnimationFrame(shine) : 0;
 }
-on(window, 'resize', () => { if (S) { glow(); aim(); } });
+on(window, 'resize', () => { if (S) { relight(); aim(); } });
 setInterval(() => { if (S?.clock) drawDesk(); }, 20000);
 
 /* What is showing, and the wallpapers to choose from */
@@ -164,14 +191,14 @@ function drawNow() {
   const playing = targets().filter(d => wall(d.wallpaper)), titles = [...new Set(playing.map(d => wall(d.wallpaper).title))];
   const on = playing.length ? playing : targets();
   const place = many ? ` on ${on.length === S.displays.length ? 'all displays' : on.map(d => d.label).join(' and ')}` : '';
-  $('title').textContent = titles.join(' + ') || 'No wallpaper';
-  $('where').textContent = titles.length ? (S.paused ? 'Paused' : 'Playing') + place : `Choose one to play${place}`;
+  say($('title'), titles.join(' + ') || 'No wallpaper');
+  say($('where'), titles.length ? (S.paused ? 'Paused' : 'Playing') + place : `Choose one to play${place}`);
   $('paused').classList.toggle('play', S.paused);
   $('paused').ariaLabel = $('paused').title = S.paused ? 'Resume wallpapers' : 'Pause wallpapers';
   $('all').hidden = !many;
   $('all').ariaPressed = sel === '*';
   $('only').hidden = !here || !titles.length || !S.displays.some(d => d !== here && wall(d.wallpaper));
-  $('only').textContent = here ? `Only on ${here.label}` : '';
+  say($('only'), here ? `Only on ${here.label}` : '');
 }
 
 let shelved = '';
@@ -192,7 +219,7 @@ function drawShelf() {
     const badge = card.querySelector('.on'), chosen = targets().some(d => d.wallpaper === card.dataset.id);
     if (chosen && card.ariaPressed !== 'true') card.scrollIntoView({block: 'nearest', inline: 'nearest'});
     card.ariaPressed = chosen;
-    badge.textContent = uses.join(' ');
+    say(badge, uses.join(' '));
     badge.hidden = !uses.length || alike();
   }
 }
@@ -231,9 +258,8 @@ on(document, 'pointerdown', e => {
 });
 on(document, 'pointermove', e => {
   if (!held) {
-    const lean = (at, size) => still.matches ? '0deg' : ((at / size - 0.5) * 7).toFixed(2) + 'deg';
-    $('desk').style.setProperty('--ry', lean(e.clientX, innerWidth));
-    $('desk').style.setProperty('--rx', lean(innerHeight - e.clientY, innerHeight));
+    const lean = (at, size) => still.matches ? 0 : ((at / size - 0.5) * 7).toFixed(2);
+    $('desk').style.transform = `rotateX(${lean(innerHeight - e.clientY, innerHeight)}deg) rotateY(${lean(e.clientX, innerWidth)}deg)`;
     return;
   }
   moved ||= Math.hypot(e.clientX - held.x, e.clientY - held.y) > 5;
@@ -289,17 +315,25 @@ function put(input, value) {
 function fill(input) {
   const {min, max, value} = input, at = (value - min) / (max - min);
   input.style.setProperty('--at', `calc(10px + (100% - 20px) * ${at})`);
-  $(input.id + '_v').textContent = (UNITS[input.id] || String)(value);
+  say($(input.id + '_v'), (UNITS[input.id] || String)(value));
 }
+let dimming = 0;
 on(document, 'input', e => {
   const input = e.target;
   if (input.type !== 'range') return;
   input.touched = Date.now();
   // The frame rate clings to its marks.
   if (input === $('fps')) { input.value = MARKS.find(m => Math.abs(m - input.value) <= 6) ?? input.value; sample(); }
-  if (input === $('brightness')) opt('brightness', +input.value);
+  // The wallpapers dim along with the slider, once a frame; the brightness is saved when it stops.
+  if (input === $('brightness')) dimming ||= requestAnimationFrame(() => {
+    dimming = 0;
+    S.brightness = +input.value;
+    send({cmd: 'opt', key: 'brightness', value: S.brightness, once: true});
+    drawDesk();
+  });
   fill(input);
 });
+on($('brightness'), 'change', e => opt('brightness', +e.target.value));
 on($('fps'), 'change', e => opt('fps', +e.target.value === MAX_FPS ? 0 : +e.target.value));
 for (const input of document.querySelectorAll('.opt')) on(input, 'change', () => opt(input.id, input.checked));
 on($('rotate'), 'click', e => { if (e.target.dataset.v) opt('rotate', +e.target.dataset.v); });
@@ -336,9 +370,9 @@ function drawOwn() {
   }
   props.forEach(([k, p], n) => { const input = $('own' + n), v = S.values[w.id]?.[k] ?? p.value; if (input && v !== undefined) put(input, v); });
   for (const k of asks) put($('grant-' + k), G.has[k]);
-  $('ownTitle').textContent = w ? w.title : 'No wallpaper';
+  say($('ownTitle'), w ? w.title : 'No wallpaper');
   $('reset').hidden = !$('own').childElementCount;
-  $('plain').textContent = !w ? 'Choose a wallpaper to see its settings.' : $('own').childElementCount ? '' : `This ${KINDS[w.kind].toLowerCase()} has no settings of its own.`;
+  say($('plain'), !w ? 'Choose a wallpaper to see its settings.' : $('own').childElementCount ? '' : `This ${KINDS[w.kind].toLowerCase()} has no settings of its own.`);
   $('permissions').hidden = !asks.length;
 }
 

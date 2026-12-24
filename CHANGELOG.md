@@ -18,10 +18,16 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 - The app icon is new: a display lighting up a dark wall.
 - Problems with a wallpaper show inside the panel instead of in a message box.
 - The question about live data names each kind the way the panel's switches do.
+- The control panel and the built-in wallpapers ask less of the graphics card, so the panel is smoother beside them.
+- Inside the Machine is drawn with WebGL 2, in less than half the processor time and with less memory. Where no graphics card can do that, it shows a still picture.
 
 ### Fixed
 
 - Choosing a display in the panel no longer turns the other displays off, so each display can have a wallpaper of its own.
+- Choosing a built-in wallpaper for the first time no longer freezes the panel for up to half a second.
+- The mouse no longer waits for gitwall while gitwall is busy, such as while it copies a large video you add.
+- Dragging the brightness slider saves the settings once, when it stops, instead of at every step.
+- Vinyl draws its record again after the graphics driver restarts.
 
 ## [0.1.3] - 2026-12-21
 

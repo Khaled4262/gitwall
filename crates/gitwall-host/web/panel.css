@@ -23,8 +23,6 @@ small,.hint{display:block;font-size:12px;color:var(--soft)}
 svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 
 #light,#grain{position:absolute;inset:0;width:100%;height:100vh;pointer-events:none}
-/* The light fades behind the title bar and the title, so a bright wallpaper leaves them readable. */
-#light{mask-image:linear-gradient(#0009 48px,#000 22%,#000 55%,#0006 78%)}
 #grain{opacity:.14;mix-blend-mode:overlay}
 header,main{position:relative}
 
@@ -106,7 +104,7 @@ aside{grid-area:1/2/-1;display:flex;flex-direction:column;min-height:0;backgroun
 
 /* The desk: the user's displays, to scale and where they stand. */
 #stage{display:grid;place-items:center;min-height:0;perspective:1100px;container-type:size}
-#desk{position:relative;transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .5s var(--ease)}
+#desk{position:relative;transform:rotateX(0) rotateY(0);transition:transform .5s var(--ease)}
 .screen{position:absolute;padding:0;min-height:0;overflow:hidden;container-type:inline-size;background:#000;color:#fff;
   border:3px solid #060708;border-radius:9px;box-shadow:0 0 0 1px #ffffff1c,0 18px 40px -12px #000b;
   outline:2px solid transparent;outline-offset:2px;transition:outline-color .2s,scale .2s var(--ease)}
@@ -122,6 +120,8 @@ aside{grid-area:1/2/-1;display:flex;flex-direction:column;min-height:0;backgroun
   background:radial-gradient(120% 90% at 20% 10%,oklch(.62 .16 var(--hue)),#0000 70%),oklch(.3 .1 calc(var(--hue) + 70))}
 .screen .blank{font-size:7cqw}
 .dim{background:#000}
+/* While the slider moves, the displays dim along with it: a fade at every step costs far more to draw. */
+main:has(#brightness:active) .dim{transition:none}
 /* The taskbar and the desktop icons: one square each, repeated by its shadows. */
 .bar{inset:auto 0 0;height:4.6cqw;background:#0f1115c0}
 .bar::after,.shortcuts{width:2.4cqw;height:2.4cqw;border-radius:.6cqw;background:#fffd}
