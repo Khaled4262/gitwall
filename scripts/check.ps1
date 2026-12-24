@@ -48,6 +48,8 @@ public static class Win {
   [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   // Closes gitwall's question with Esc's answer, Don't allow; false if none is open.
   public static bool Dismiss() { var h = FindWindow("#32770", "gitwall"); return h != IntPtr.Zero && PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+  // Presses Allow in it (TDM_CLICK_BUTTON, with the button's id); false if none is open.
+  public static bool Allow() { var h = FindWindow("#32770", "gitwall"); return h != IntPtr.Zero && PostMessage(h, 0x466, new IntPtr(100), IntPtr.Zero); }
   [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   // A fingerprint of what the wallpaper windows show now: the sum of a grid of their pixels.
   public static long Frame() {
@@ -375,7 +377,18 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         Check 'frees the graphics card behind a maximized window, then draws again' ($freed -and $frames[0] -gt 0 -and $frames[0] -ne $frames[1])
     }
     Set-Content "$dir\wallpapers\example.com.url" "[InternetShortcut]`nURL=https://example.com"
-    Check 'opens a website (needs internet)' ((Test-Wallpaper 'example.com.url' example.com 'document.title') -like '*Example*')
+    # A website loads only once allowed. Don't allow keeps it out; choosing it again asks again.
+    $choose = "send({cmd: 'ready'}); send({cmd: 'set', display: '*', id: 'example.com.url'}); 1"
+    [void](Invoke-Page panel.html $choose)
+    $asked = $false
+    foreach ($wait in 1..20) { if ([Win]::Dismiss()) { $asked = $true; break }; Start-Sleep -Milliseconds 500 }
+    Start-Sleep 3
+    Check 'asks before a website loads' ($asked -and -not (Get-Pages example.com))
+    [void](Invoke-Page panel.html $choose)
+    $asked = $false
+    foreach ($wait in 1..20) { if ([Win]::Allow()) { $asked = $true; break }; Start-Sleep -Milliseconds 500 }
+    Start-Sleep 5
+    Check 'opens an allowed website (needs internet)' ($asked -and (Invoke-Page example.com 'document.title') -like '*Example*')
 
     [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'fps', value: 60}); send({cmd: 'opt', key: 'clock', value: true}); 1")
     Start-Sleep 1

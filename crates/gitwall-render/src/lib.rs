@@ -72,6 +72,16 @@ impl Gpu {
         Ok(Arc::new(Gpu { instance, adapter, device, queue }))
     }
 
+    /// A buffer of `size` bytes that shaders read and the CPU rewrites.
+    fn uniform_buffer(&self, label: &str, size: u64) -> wgpu::Buffer {
+        self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
     /// Runs `create` and returns the validation error it caused, if any.
     fn checked<T>(&self, create: impl FnOnce() -> T) -> Result<T, String> {
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -124,18 +134,6 @@ impl Canvas {
 
     pub fn format(&self) -> TextureFormat {
         self.config.format
-    }
-
-    pub fn size(&self) -> (u32, u32) {
-        (self.config.width, self.config.height)
-    }
-
-    pub fn resize(&mut self, width: u32, height: u32) {
-        if (width.max(1), height.max(1)) != self.size() {
-            self.config.width = width.max(1);
-            self.config.height = height.max(1);
-            self.surface.configure(&self.gpu.device, &self.config);
-        }
     }
 
     /// Draw one frame with `paint`, which records into a pass cleared to `background` (RGB).

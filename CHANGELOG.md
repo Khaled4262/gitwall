@@ -4,11 +4,18 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-24
+
 ### Added
 
 - The control panel shows a working model of your displays, to scale and where they stand. The clock, calendar, desktop icons, brightness and pause show on it as they do on your desktop, and the panel takes its light and color from the wallpapers playing on it.
 - Drag a wallpaper onto a display in the model to play it there.
 - A dot below the frame rate moves at the rate you choose, so you can see the difference before you keep it.
+
+### Security
+
+- A website wallpaper loads only once you allow its address, including one added with an earlier version, and a changed address asks again. After **Don't allow**, choose the website again to be asked again.
+- gitwall refuses website wallpapers at addresses for this PC or the local network.
 
 ### Changed
 

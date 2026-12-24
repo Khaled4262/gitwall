@@ -93,16 +93,21 @@ crates/
     src/
       main.rs       startup, tray icon, event loop
       app.rs        wallpapers per monitor, control panel, settings
+      browser.rs    WebView2 profiles, flags and permissions shared by the panel and wallpaper pages
       native.rs     runs shader and scene wallpapers, one drawing thread per monitor
       picture.rs    shows still pictures without a page or the graphics card
       desktop.rs    placing windows behind the desktop icons; monitors; full-screen detection
       input.rs      forwards desktop mouse input to wallpapers
       library.rs    the wallpapers folder, built-in wallpapers, importing
+      unzip.rs      unpacking an added zip safely
+      hash.rs       SHA-256 fingerprints of a wallpaper's files
+      consent.rs    what a web wallpaper may know or reach, and the question that asks
+      wic.rs        reads picture files through Windows Imaging
       feeds.rs      live system readings, the playing song and audio levels
       audio.rs      hears what the PC plays and splits it into 128 levels
       clock.rs      the clock and calendar over shader and scene wallpapers
       config.rs     saved settings
-      calendar.rs   calendar event sources (implement `calendar::Source` to add one)
+      calendar.rs   reads `calendar.json`
       system.rs     single running copy, start with Windows, battery
       bench.rs      --bench: measures every built-in wallpaper
     web/            control panel, media player and the overlay injected into wallpapers

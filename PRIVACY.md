@@ -18,7 +18,7 @@ Web wallpapers and websites run in Microsoft's WebView2 runtime, which is part o
 - **The internet**: a web wallpaper can't reach the internet, the local network or this PC until you turn on **Internet** for it.
 - **The mouse**: wallpapers see where it is while **Mouse interaction** is on. Websites don't.
 - **Your calendar**: gitwall reads `calendar.json` only while the calendar is on, and draws the events itself, so no wallpaper or website sees them.
-- **Websites** you add are the live web: like any site, they see your IP address. They run in gitwall's own browser profile, apart from your browser's cookies and sign-ins.
+- **Websites** you add load only once you allow their address. They are the live web: like any site, they see your IP address. They run in gitwall's own browser profile, apart from your browser's cookies and sign-ins.
 
 Switches for each wallpaper are under **Wallpaper > Permissions** in the panel, and they turn off again when a wallpaper's files change.
 

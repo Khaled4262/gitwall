@@ -78,12 +78,7 @@ impl Sprites {
             label: Some("sprites"),
             source: wgpu::ShaderSource::Wgsl(CODE.into()),
         });
-        let globals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("globals"),
-            size: size_of::<Globals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let globals = gpu.uniform_buffer("globals", size_of::<Globals>() as u64);
         let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {

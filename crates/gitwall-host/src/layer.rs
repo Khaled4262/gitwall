@@ -2,7 +2,8 @@
 //! their own above the page, as the page would otherwise have to be given the user's calendar to
 //! draw it.
 use crate::clock::{self, Cards, Stamp};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use crate::desktop::{bitmap_info, def_proc};
+use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -23,7 +24,7 @@ impl CardLayer {
         let hwnd = unsafe {
             let instance = GetModuleHandleW(None).ok()?.into();
             let class = WNDCLASSW {
-                lpfnWndProc: Some(window_proc),
+                lpfnWndProc: Some(def_proc),
                 hInstance: instance,
                 lpszClassName: w!("gitwallCards"),
                 ..Default::default()
@@ -90,18 +91,7 @@ impl CardLayer {
             let x = parent.right - (clock::RIGHT * cards.scale) as i32 - w;
             let y = (clock::TOP * cards.scale) as i32;
             let _ = SetWindowPos(self.hwnd, Some(HWND_TOP), x, y, w, h, SWP_NOACTIVATE);
-            let info = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w,
-                    biHeight: -h,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
+            let info = bitmap_info(w, h);
             let mut bits = std::ptr::null_mut();
             let Ok(bitmap) = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0) else { return false };
             // SAFETY: the bitmap holds w × h pixels of 4 bytes, as many as `bgra`.
@@ -150,8 +140,4 @@ impl Drop for CardLayer {
             }
         }
     }
-}
-
-unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
