@@ -6,10 +6,6 @@
 use crate::library::{self, Feeds, Kind, Wallpaper};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::Read;
-use std::path::{Path, PathBuf};
-use windows::Win32::Security::Cryptography::*;
 
 /// The user's decision for a web wallpaper.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -33,7 +29,7 @@ pub fn asks(w: &Wallpaper) -> bool {
 /// Whether to ask the user about `w`: it asks for live data and they haven't decided for `files`,
 /// the fingerprint of its files now.
 pub fn undecided(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
-    asks(w) && !files.is_empty() && grant.is_none_or(|g| g.files != files)
+    (asks(w) || w.kind == Kind::Url) && !files.is_empty() && grant.is_none_or(|g| g.files != files)
 }
 
 /// The live data `w` gets of what it asks for. Shaders and scenes are drawn by gitwall, so the
@@ -51,12 +47,11 @@ pub fn allowed(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> Feeds {
     }
 }
 
-/// Whether `w` may use the internet: a website may, a web page once the user allowed it for
-/// `files`, and nothing else needs to.
+/// Whether `w` may use the internet: a web page or a website once the user allowed it for `files`
+/// (a website's address), and nothing else needs to.
 pub fn online(w: &Wallpaper, grant: Option<&Grant>, files: &str) -> bool {
     match w.kind {
-        Kind::Url => true,
-        Kind::Web => grant.is_some_and(|g| matches_files(g, files) && g.internet),
+        Kind::Web | Kind::Url => grant.is_some_and(|g| matches_files(g, files) && g.internet),
         _ => false,
     }
 }
@@ -82,13 +77,13 @@ pub fn approve_bundled(
     changed
 }
 
-/// The live data in plain words, one line each.
+/// The live data in plain words, one line each, by the names the panel gives it.
 pub fn describe(f: Feeds) -> String {
     let lines = [
-        (f.system, "• how busy the PC is: its processor, graphics card, memory and network, and their names"),
-        (f.music, "• the song playing in any app: its title, artist and cover"),
-        (f.audio, "• the sound the PC plays, as volume levels"),
-        (f.volume, "• the PC's volume, which it can read and change"),
+        (f.system, "• PC activity: how busy your processor, graphics card, memory and network are, and their names"),
+        (f.music, "• Now playing: the title, artist and cover of the song playing in any app"),
+        (f.audio, "• Sound levels: how loud the sound your PC plays is, never the microphone"),
+        (f.volume, "• Volume control: reading and changing your PC's volume"),
     ];
     lines.iter().filter(|(asked, _)| *asked).map(|(_, line)| *line).collect::<Vec<_>>().join("\n")
 }
@@ -97,13 +92,13 @@ pub fn describe(f: Feeds) -> String {
 const ALLOW: i32 = 100;
 const DONT_ALLOW: i32 = 101;
 
-/// Show `question` with Allow and Don't allow, and wait for the answer: true for Allow. Don't
-/// allow is the default button, so Enter, like Esc or closing the question, gives a wallpaper
-/// nothing it asked for.
-pub fn ask(question: &str) -> bool {
+/// Ask `question`, to allow what `text` describes, with Allow and Don't allow, and wait for the answer: true
+/// for Allow. Don't allow is the default button, so Enter, like Esc or closing the question, gives
+/// a wallpaper nothing it asked for.
+pub fn ask(question: &str, text: &str) -> bool {
     use windows::Win32::UI::Controls::*;
     use windows::core::{HSTRING, PCWSTR, w};
-    let question = HSTRING::from(question);
+    let (question, text) = (HSTRING::from(question), HSTRING::from(text));
     let buttons = [
         TASKDIALOG_BUTTON { nButtonID: ALLOW, pszButtonText: w!("Allow") },
         TASKDIALOG_BUTTON { nButtonID: DONT_ALLOW, pszButtonText: w!("Don't allow") },
@@ -113,7 +108,8 @@ pub fn ask(question: &str) -> bool {
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT,
         pszWindowTitle: w!("gitwall"),
         Anonymous1: TASKDIALOGCONFIG_0 { pszMainIcon: TD_INFORMATION_ICON },
-        pszContent: PCWSTR(question.as_ptr()),
+        pszMainInstruction: PCWSTR(question.as_ptr()),
+        pszContent: PCWSTR(text.as_ptr()),
         cButtons: buttons.len() as u32,
         pButtons: buttons.as_ptr(),
         nDefaultButton: DONT_ALLOW,
@@ -121,110 +117,6 @@ pub fn ask(question: &str) -> bool {
     };
     let mut answer = 0;
     unsafe { TaskDialogIndirect(&config, Some(&mut answer), None, None) }.is_ok() && answer == ALLOW
-}
-
-/// SHA-256 of a wallpaper's files, in hex: a single file, or every file in a folder with its
-/// name. Empty if Windows can't hash.
-pub fn fingerprint(path: &Path) -> String {
-    let mut files = Vec::new();
-    if list(path, "", &mut files).is_err() {
-        return String::new();
-    }
-    files.sort();
-    let open = |(name, path): (String, PathBuf)| {
-        let file = File::open(path).ok()?;
-        Some((name, file.metadata().ok()?.len(), file))
-    };
-    digest(files.into_iter().map(open)).unwrap_or_default()
-}
-
-/// The [`fingerprint`] of a folder holding these files.
-pub fn fingerprint_of(mut files: Vec<(String, &[u8])>) -> String {
-    files.sort();
-    digest(files.into_iter().map(|(name, bytes)| Some((name, bytes.len() as u64, bytes)))).unwrap_or_default()
-}
-
-/// SHA-256 of `data`, in hex. Empty if Windows can't hash.
-pub fn sha256(data: &[u8]) -> String {
-    let Some(mut hash) = Sha256::new() else { return String::new() };
-    hash.update(data).and_then(|_| hash.finish()).map(hex).unwrap_or_default()
-}
-
-fn digest<R: Read>(files: impl Iterator<Item = Option<(String, u64, R)>>) -> Option<String> {
-    let mut hash = Sha256::new()?;
-    let mut buffer = vec![0u8; 1 << 16];
-    for file in files {
-        let (name, size, mut content) = file?;
-        hash.update(name.as_bytes())?;
-        hash.update(&[0])?;
-        hash.update(&size.to_le_bytes())?;
-        let mut remaining = size;
-        loop {
-            let n = content.read(&mut buffer).ok()?;
-            if n == 0 {
-                break;
-            }
-            remaining = remaining.checked_sub(n as u64)?;
-            hash.update(&buffer[..n])?;
-        }
-        if remaining != 0 {
-            return None;
-        }
-    }
-    Some(hex(hash.finish()?))
-}
-
-fn hex(bytes: [u8; 32]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// The files under `path`, or `path` itself, each named relative to it with `/`. Links to folders
-/// are not followed, so a folder can't loop back on itself.
-fn list(path: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) -> std::io::Result<()> {
-    use std::os::windows::fs::MetadataExt;
-    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-    let metadata = std::fs::symlink_metadata(path)?;
-    if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
-        return Err(std::io::Error::other("cannot verify a linked file"));
-    }
-    if metadata.is_file() {
-        out.push((prefix.to_string(), path.to_path_buf()));
-    } else {
-        for entry in std::fs::read_dir(path)? {
-            let entry = entry?;
-            let name = entry.file_name().into_string().map_err(|_| std::io::Error::other("invalid file name"))?;
-            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-            list(&entry.path(), &rel, out)?;
-        }
-    }
-    Ok(())
-}
-
-/// SHA-256 from Windows (CNG).
-struct Sha256(BCRYPT_HASH_HANDLE);
-
-impl Sha256 {
-    fn new() -> Option<Sha256> {
-        let mut handle = BCRYPT_HASH_HANDLE::default();
-        unsafe { BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut handle, None, None, 0) }.ok().ok()?;
-        Some(Sha256(handle))
-    }
-
-    fn update(&mut self, data: &[u8]) -> Option<()> {
-        unsafe { BCryptHashData(self.0, data, 0) }.ok().ok()
-    }
-
-    fn finish(self) -> Option<[u8; 32]> {
-        let mut out = [0u8; 32];
-        unsafe { BCryptFinishHash(self.0, &mut out, 0) }.ok().ok()?;
-        Some(out)
-    }
-}
-
-impl Drop for Sha256 {
-    fn drop(&mut self) {
-        let _ = unsafe { BCryptDestroyHash(self.0) };
-    }
 }
 
 #[cfg(test)]
@@ -250,7 +142,11 @@ mod tests {
         let focus = loop {
             let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
             let _ = unsafe { GetGUIThreadInfo(thread, &mut gui) };
-            if !gui.hwndFocus.is_invalid() && unsafe { GetAncestor(gui.hwndFocus, GA_ROOT) } != gui.hwndFocus {
+            // The focus passes through the question's frame, which has no text, on its way to a button.
+            if !gui.hwndFocus.is_invalid()
+                && unsafe { GetAncestor(gui.hwndFocus, GA_ROOT) } != gui.hwndFocus
+                && unsafe { GetWindowTextLengthW(gui.hwndFocus) } > 0
+            {
                 break gui.hwndFocus;
             }
             if started.elapsed() > Duration::from_secs(10) {
@@ -290,7 +186,7 @@ mod tests {
         for (how, allows) in [(Answer::Enter, false), (Answer::Escape, false), (Answer::ClickAllow, true)] {
             let thread = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
             let answerer = std::thread::spawn(move || answer(thread, how));
-            assert_eq!(ask("A test wallpaper asks to see how busy the PC is. Allow it?"), allows, "{how:?}");
+            assert_eq!(ask("Allow?", "A test wallpaper asks for PC activity."), allows, "{how:?}");
             assert_eq!(answerer.join().unwrap(), Ok("Don't allow".into()), "the button that has the focus at first");
         }
     }
@@ -326,9 +222,6 @@ mod tests {
         assert!(!online(&page, Some(&grant), ""));
         assert_eq!(allowed(&page, Some(&grant), ""), Feeds::default());
         assert!(!undecided(&page, None, ""));
-        for size in [1, 3] {
-            assert!(digest(std::iter::once(Some(("x".into(), size, &b"ab"[..])))).is_none());
-        }
     }
 
     #[test]
@@ -340,7 +233,11 @@ mod tests {
         // Changed files take it back.
         assert!(!online(&page, Some(&grant), "b"));
         assert!(!online(&page, Some(&Grant { files: "a".into(), ..Grant::default() }), "a"));
-        assert!(online(&wallpaper("example.com.url", Kind::Url, Feeds::default()), None, ""));
+        let site = wallpaper("example.com.url", Kind::Url, Feeds::default());
+        assert!(!online(&site, None, "a"), "a website waits for the user's answer");
+        assert!(undecided(&site, None, "a"));
+        assert!(online(&site, Some(&grant), "a"));
+        assert!(!online(&site, Some(&grant), "b"), "another address needs a new answer");
         assert!(!online(&wallpaper("clip.mp4", Kind::Video, Feeds::default()), Some(&grant), ""));
     }
 
@@ -354,7 +251,8 @@ mod tests {
         let quiet = wallpaper("quiet", Kind::Web, Feeds::default());
         assert!(!undecided(&quiet, None, "a"));
         let site = wallpaper("example.com.url", Kind::Url, SYSTEM_AND_MUSIC);
-        assert!(!undecided(&site, None, "a"));
+        // A website is asked about its address, never about live data.
+        assert!(undecided(&site, None, "a"));
         assert_eq!(allowed(&site, Some(&all), "a"), Feeds::default());
         let shader = wallpaper("bars", Kind::Shader, Feeds { audio: true, ..Feeds::default() });
         assert!(!undecided(&shader, None, ""));
@@ -379,26 +277,5 @@ mod tests {
         grants.get_mut("vinyl").unwrap().files = "an earlier version".into();
         assert!(approve_bundled(&mut grants, &lib, as_shipped));
         assert_eq!(grants["vinyl"], Grant { files: shipped, allowed: Feeds::default(), internet: false });
-    }
-
-    #[test]
-    fn any_change_to_the_files_shows_in_the_fingerprint() {
-        let dir = std::env::temp_dir().join("gitwall-test-fingerprint");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("js")).unwrap();
-        std::fs::write(dir.join("index.html"), "<p>hi</p>").unwrap();
-        std::fs::write(dir.join("js/a.js"), "1").unwrap();
-        let first = fingerprint(&dir);
-        assert_eq!(first.len(), 64);
-        assert_eq!(first, fingerprint_of(vec![("js/a.js".into(), b"1"), ("index.html".into(), b"<p>hi</p>")]));
-        std::fs::write(dir.join("js/a.js"), "2").unwrap();
-        let edited = fingerprint(&dir);
-        assert_ne!(edited, first);
-        std::fs::write(dir.join("js/b.js"), "").unwrap();
-        let added = fingerprint(&dir);
-        assert_ne!(added, edited);
-        std::fs::rename(dir.join("js/b.js"), dir.join("js/c.js")).unwrap();
-        assert_ne!(fingerprint(&dir), added);
-        assert_ne!(fingerprint(&dir.join("index.html")), fingerprint(&dir.join("js/a.js")));
     }
 }

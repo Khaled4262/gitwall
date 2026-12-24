@@ -21,13 +21,14 @@
   };
   window.cancelAnimationFrame = id => { caf(ids.get(id)); ids.delete(id); };
 
-  // Brightness: a black layer over the page that lets no clicks stop on it.
+  // Brightness: a black layer over the page that lets no clicks stop on it. It is a layer of its own
+  // for the graphics card too, so that dimming draws nothing again.
   let dim;
   const render = () => { if (dim) dim.style.opacity = 1 - Math.max(0.1, Math.min(1, GW.o.brightness)); };
   function mount() {
     if (dim) return;
     dim = document.createElement('div');
-    dim.style.cssText = 'position:fixed;inset:0;background:#000;pointer-events:none;z-index:2147483647';
+    dim.style.cssText = 'position:fixed;inset:0;background:#000;pointer-events:none;z-index:2147483647;will-change:opacity';
     document.documentElement.append(dim);
     render();
   }

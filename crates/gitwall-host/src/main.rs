@@ -3,18 +3,22 @@
 mod app;
 mod audio;
 mod bench;
+mod browser;
 mod calendar;
 mod clock;
 mod config;
 mod consent;
 mod desktop;
 mod feeds;
+mod hash;
 mod input;
 mod layer;
 mod library;
 mod native;
 mod picture;
 mod system;
+mod unzip;
+mod wic;
 
 use app::{App, Event, VERSION};
 use std::path::PathBuf;
@@ -99,9 +103,9 @@ fn main() {
 
     let cfg = config::Config::load();
     let open = MenuItem::new("Open gitwall", true, None);
-    let pause = CheckMenuItem::new("Pause", true, cfg.paused, None);
+    let pause = CheckMenuItem::new("Pause wallpapers", true, cfg.paused, None);
     let reload = MenuItem::new("Reload wallpapers", true, None);
-    let quit = MenuItem::new("Quit", true, None);
+    let quit = MenuItem::new("Quit gitwall", true, None);
     let menu = Menu::with_items(&[&open, &pause, &reload, &PredefinedMenuItem::separator(), &quit]).expect("tray menu");
     let mut tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -141,7 +145,9 @@ fn main() {
             TaoEvent::UserEvent(Event::Feed(feed)) => app.handle_feed(feed),
             TaoEvent::UserEvent(Event::ViewFailed(host)) => app.view_failed(host),
             TaoEvent::UserEvent(Event::Dropped(files)) => app.import(&files),
-            TaoEvent::UserEvent(Event::Decided { id, files, allowed }) => app.decided(id, files, allowed),
+            TaoEvent::UserEvent(Event::Decided { id, files, allowed, internet }) => {
+                app.decided(id, files, allowed, internet)
+            }
             TaoEvent::UserEvent(Event::TrayClick) => app.open_panel(target, true),
             TaoEvent::UserEvent(Event::Signal(Signal::Open)) => app.open_panel(target, false),
             TaoEvent::UserEvent(Event::Signal(Signal::Quit)) => {
@@ -153,7 +159,7 @@ fn main() {
                 if id == *open.id() {
                     app.open_panel(target, false);
                 } else if id == *pause.id() {
-                    app.set_option("paused", &serde_json::Value::Bool(!app.is_paused()));
+                    app.set_option("paused", &serde_json::Value::Bool(!app.is_paused()), false);
                 } else if id == *reload.id() {
                     app.reload();
                 } else if id == *quit.id() {

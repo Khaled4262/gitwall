@@ -86,22 +86,50 @@ pub fn paint_bgra(cards: &Cards) -> windows::core::Result<Option<(u32, u32, Vec<
         if cards.clock {
             p.card(y, clock_h)?;
             let time = time_text(&now);
-            p.text(&time, 20.0, y + 16.0, WIDTH - 40.0, 64.0, 64.0, DWRITE_FONT_WEIGHT_LIGHT, Align::Right, 1.0)?;
+            p.text(
+                &time,
+                [20.0, y + 16.0, WIDTH - 40.0, 64.0],
+                64.0,
+                DWRITE_FONT_WEIGHT_LIGHT,
+                Align::Right,
+                Ink::White(1.0),
+            )?;
             let date = date_text(&now, w!("dddd, MMMM d"));
-            p.text(&date, 20.0, y + 86.0, WIDTH - 40.0, 24.0, 18.0, DWRITE_FONT_WEIGHT_NORMAL, Align::Right, 0.9)?;
+            p.text(
+                &date,
+                [20.0, y + 86.0, WIDTH - 40.0, 24.0],
+                18.0,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                Align::Right,
+                Ink::White(0.9),
+            )?;
             y += clock_h + 14.0;
         }
         if cards.calendar {
             p.card(y, calendar_h)?;
             let mut row = y + 16.0;
             let month = date_text(&now, w!("MMMM yyyy"));
-            p.text(&month, 20.0, row, WIDTH - 40.0, 20.0, 15.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Left, 1.0)?;
+            p.text(
+                &month,
+                [20.0, row, WIDTH - 40.0, 20.0],
+                15.0,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                Align::Left,
+                Ink::White(1.0),
+            )?;
             row += 28.0;
             // The grid: 7 columns of 30 pixels with 2 between, centred in the card.
             let left = (WIDTH - (7.0 * 30.0 + 6.0 * 2.0)) / 2.0;
             let column = |i: u16| left + (i % 7) as f32 * 32.0;
             for (i, d) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
-                p.text(d, column(i as u16), row, 30.0, 18.0, 11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, Align::Centre, 0.6)?;
+                p.text(
+                    d,
+                    [column(i as u16), row, 30.0, 18.0],
+                    11.0,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    Align::Centre,
+                    Ink::White(0.6),
+                )?;
             }
             row += 18.0;
             let first = first_weekday(now.wYear, now.wMonth);
@@ -123,36 +151,37 @@ pub fn paint_bgra(cards: &Cards) -> windows::core::Result<Option<(u32, u32, Vec<
                     p.dot(x + 15.0, top + 24.0, 2.0, [0.49, 0.83, 1.0, 1.0])?;
                 }
                 let weight = if today { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
-                let ink = if today { Some([0.04, 0.15, 0.25, 1.0]) } else { None };
-                p.text_in(&d.to_string(), x, top, 30.0, 28.0, 13.0, weight, Align::Centre, 1.0, ink)?;
+                let ink = if today { Ink::Solid([0.04, 0.15, 0.25, 1.0]) } else { Ink::White(1.0) };
+                p.text(&d.to_string(), [x, top, 30.0, 28.0], 13.0, weight, Align::Centre, ink)?;
             }
             row += month_rows * 30.0 + 12.0;
             if shown.is_empty() {
                 p.text(
                     "No upcoming events",
-                    20.0,
-                    row + 6.0,
-                    230.0,
-                    17.0,
+                    [20.0, row + 6.0, 230.0, 17.0],
                     13.0,
                     DWRITE_FONT_WEIGHT_NORMAL,
                     Align::Left,
-                    0.65,
+                    Ink::White(0.65),
                 )?;
             }
             for (when, title) in &shown {
-                p.text(when, 20.0, row + 6.0, 80.0, 17.0, 13.0, DWRITE_FONT_WEIGHT_NORMAL, Align::Left, 0.7)?;
-                let indent = 26.0 + 7.0 * when.chars().count() as f32;
                 p.text(
-                    title,
-                    indent,
-                    row + 6.0,
-                    250.0 - indent,
-                    17.0,
+                    when,
+                    [20.0, row + 6.0, 80.0, 17.0],
                     13.0,
                     DWRITE_FONT_WEIGHT_NORMAL,
                     Align::Left,
-                    1.0,
+                    Ink::White(0.7),
+                )?;
+                let indent = 26.0 + 7.0 * when.chars().count() as f32;
+                p.text(
+                    title,
+                    [indent, row + 6.0, 250.0 - indent, 17.0],
+                    13.0,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    Align::Left,
+                    Ink::White(1.0),
                 )?;
                 row += 23.0;
             }
@@ -169,6 +198,13 @@ enum Align {
     Left,
     Centre,
     Right,
+}
+
+/// How text is coloured: white with a soft shadow at an opacity, or one flat colour.
+#[derive(Clone, Copy)]
+enum Ink {
+    White(f32),
+    Solid([f32; 4]),
 }
 
 struct Painter<'a> {
@@ -194,36 +230,15 @@ impl Painter<'_> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// `s` in the box `[x, y, width, height]`, cut short with "…" if too long.
     fn text(
         &mut self,
         s: &str,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
+        [x, y, w, h]: [f32; 4],
         size: f32,
         weight: DWRITE_FONT_WEIGHT,
         align: Align,
-        alpha: f32,
-    ) -> windows::core::Result<()> {
-        self.text_in(s, x, y, w, h, size, weight, align, alpha, None)
-    }
-
-    /// White text with a soft shadow, or `ink` without one, cut short with "…" if too long.
-    #[allow(clippy::too_many_arguments)]
-    fn text_in(
-        &mut self,
-        s: &str,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        size: f32,
-        weight: DWRITE_FONT_WEIGHT,
-        align: Align,
-        alpha: f32,
-        ink: Option<[f32; 4]>,
+        ink: Ink,
     ) -> windows::core::Result<()> {
         unsafe {
             let f = self.dw.CreateTextFormat(
@@ -258,8 +273,8 @@ impl Painter<'_> {
                 Ok(())
             };
             match ink {
-                Some(c) => draw(rect(0.0), c),
-                None => {
+                Ink::Solid(c) => draw(rect(0.0), c),
+                Ink::White(alpha) => {
                     draw(rect(1.0), [0.0, 0.0, 0.0, 0.3 * alpha])?;
                     draw(rect(0.0), [1.0, 1.0, 1.0, alpha])
                 }

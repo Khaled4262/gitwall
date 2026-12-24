@@ -12,11 +12,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{E_INVALIDARG, GENERIC_READ, POINT};
-use windows::Win32::Graphics::Imaging::*;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+use windows::Win32::Foundation::{E_INVALIDARG, POINT};
+use windows::Win32::Graphics::Imaging::GUID_WICPixelFormat32bppRGBA;
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-use windows::core::HSTRING;
 
 /// What to draw: a shader's file and its settings, or a scene's `scene.json`.
 pub enum Painting {
@@ -300,22 +299,7 @@ const PICTURE_SIDE: u32 = 8192;
 /// Read a picture file (PNG, JPEG and the other formats Windows knows) as RGBA pixels.
 fn decode(path: &Path) -> windows::core::Result<(u32, u32, Vec<u8>)> {
     unsafe {
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let decoder = wic.CreateDecoderFromFilename(
-            &HSTRING::from(path.as_os_str()),
-            None,
-            GENERIC_READ,
-            WICDecodeMetadataCacheOnDemand,
-        )?;
-        let converter = wic.CreateFormatConverter()?;
-        converter.Initialize(
-            &decoder.GetFrame(0)?,
-            &GUID_WICPixelFormat32bppRGBA,
-            WICBitmapDitherTypeNone,
-            None,
-            0.0,
-            WICBitmapPaletteTypeCustom,
-        )?;
+        let (_, converter) = crate::wic::open(path, &GUID_WICPixelFormat32bppRGBA)?;
         let (mut w, mut h) = (0, 0);
         converter.GetSize(&mut w, &mut h)?;
         if w > PICTURE_SIDE || h > PICTURE_SIDE {

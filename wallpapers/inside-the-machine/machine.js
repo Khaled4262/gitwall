@@ -4,15 +4,17 @@
 // ---------- Settings (gitwall / Lively properties) ----------
 const S = { rgb: true, rainbow: true, hue: 186, labels: true, cinema: true };
 
-const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, failIfMajorPerformanceCaveat: true });
 const tip = document.getElementById('tip');
 // The part's name over its details, one per line. Names of the PC's parts come from Windows and
 // drivers, so they are shown as text, never read as markup.
 const [tipName, tipInfo] = tip.children;
 const TAU = Math.PI * 2;
-// The board is laid out on a 1920×1080 grid and scaled to cover the screen.
+// The board is laid out on a 1920×1080 grid and scaled to cover the screen: k is how many of the
+// screen's pixels one unit of the grid takes.
 const BW = 1920, BH = 1080;
-let W = 0, H = 0, DPR = 1, scale = 1, ox = 0, oy = 0;
+let W = 0, H = 0, DPR = 1, scale = 1, ox = 0, oy = 0, k = 1;
 
 // Deterministic randomness so the board looks the same every time.
 let seed = 7;
@@ -100,8 +102,6 @@ function pointAt(t, d) {
 }
 
 // ---------- Static board (drawn once per resize) ----------
-const board = document.createElement('canvas');
-
 function rect(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
 // Metal lit from the top left: a dull base with a bright, narrow highlight where the light glances off.
 function metal(c, x, y, w, h, light = 1) {
@@ -114,7 +114,6 @@ function metal(c, x, y, w, h, light = 1) {
 // A soft shadow under a raised part, thrown away from the light at the top left. Shadow offsets
 // and blur are in canvas pixels, so they are scaled by hand.
 function drop(c, x, y, w, h, r, depth = 10) {
-  const k = scale * DPR;
   c.save();
   c.shadowColor = 'rgba(0,0,0,.7)'; c.shadowBlur = depth * 2.2 * k; c.shadowOffsetX = depth * 0.7 * k; c.shadowOffsetY = depth * k;
   c.fillStyle = '#000'; rect(c, x, y, w, h, r); c.fill();
@@ -168,10 +167,7 @@ function heatsink(c, x, y, w, h, vertical) {
   c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 1; rect(c, x, y, w, h, 6); c.stroke();
 }
 
-function drawBoard() {
-  board.width = Math.ceil(BW * scale * DPR); board.height = Math.ceil(BH * scale * DPR);
-  const c = board.getContext('2d');
-  c.setTransform(scale * DPR, 0, 0, scale * DPR, 0, 0);
+function drawBoard(c) {
   seed = 7;
 
   // PCB
@@ -385,13 +381,13 @@ function drawBoard() {
 // ---------- Live readings ----------
 // gitwall (or Lively) calls livelySystemInformation every second because LivelyInfo.json asks for
 // --system-information. Until the first reading, or in a plain browser, the board idles on its own.
-let live = null;
+let live = null, printed = false;
 const level = { cpu: 0.3, gpu: 0.2, mem: 0.3, net: 0.1, power: 0.25 }, target = { ...level };
 window.livelySystemInformation = json => {
   const d = typeof json === 'string' ? JSON.parse(json) : json;
   if (!d || !(d.TotalRam > 0) || ![d.CurrentCpu, d.CurrentGpu3D, d.CurrentRamAvail,
     d.CurrentNetDown, d.CurrentNetUp].every(Number.isFinite)) return;
-  live = d;
+  live = d; printed = false;
   if (hover) tipInfo.textContent = info(hover);
   target.cpu = Math.max(0, Math.min(1, d.CurrentCpu / 100));
   target.gpu = Math.max(0, Math.min(1, d.CurrentGpu3D / 100));
@@ -418,24 +414,285 @@ function info(p) {
   }
 }
 // Small glowing readouts printed on the parts.
-function readouts() {
-  if (!live) return;
+function readouts(c) {
   const cp = part('cpu'), ram = part('ram'), gp = part('gpu'), io = part('io');
-  ctx.save();
-  ctx.textAlign = 'center';
+  c.textAlign = 'center';
   // on the bright heat spreader the CPU's figure is dark ink with a cyan edge
-  ctx.shadowColor = 'rgba(78,242,255,.8)'; ctx.shadowBlur = 8; ctx.fillStyle = '#062a35';
-  ctx.font = '600 54px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(pct(live.CurrentCpu), cp.x + cp.w / 2, cp.y + cp.h / 2 + 18);
-  ctx.font = '13px Consolas, "Cascadia Mono", monospace';
-  ctx.fillText('CPU', cp.x + cp.w / 2, cp.y + cp.h / 2 - 34);
-  ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 12; ctx.fillStyle = '#bff8ff';
-  ctx.fillText(`${gb(live.TotalRam - live.CurrentRamAvail)} / ${gb(live.TotalRam)} GB`, ram.x + 85, ram.y - 44);
-  ctx.fillText(`↓ ${rate(live.CurrentNetDown)}`, io.x + io.w / 2, io.y + io.h - 64);
-  ctx.fillText(`↑ ${rate(live.CurrentNetUp)}`, io.x + io.w / 2, io.y + io.h - 46);
-  ctx.textAlign = 'left'; ctx.font = '600 22px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(`GPU ${pct(live.CurrentGpu3D)}`, gp.x + 30, gp.y + 66);
-  ctx.restore();
+  c.shadowColor = 'rgba(78,242,255,.8)'; c.shadowBlur = 8; c.fillStyle = '#062a35';
+  c.font = '600 54px "Segoe UI", system-ui, sans-serif';
+  c.fillText(pct(live.CurrentCpu), cp.x + cp.w / 2, cp.y + cp.h / 2 + 18);
+  c.font = '13px Consolas, "Cascadia Mono", monospace';
+  c.fillText('CPU', cp.x + cp.w / 2, cp.y + cp.h / 2 - 34);
+  c.shadowColor = '#4ef2ff'; c.shadowBlur = 12; c.fillStyle = '#bff8ff';
+  c.fillText(`${gb(live.TotalRam - live.CurrentRamAvail)} / ${gb(live.TotalRam)} GB`, ram.x + 85, ram.y - 44);
+  c.fillText(`↓ ${rate(live.CurrentNetDown)}`, io.x + io.w / 2, io.y + io.h - 64);
+  c.fillText(`↑ ${rate(live.CurrentNetUp)}`, io.x + io.w / 2, io.y + io.h - 46);
+  c.textAlign = 'left'; c.font = '600 22px "Segoe UI", system-ui, sans-serif';
+  c.fillText(`GPU ${pct(live.CurrentGpu3D)}`, gp.x + 30, gp.y + 66);
+}
+
+// ---------- The sheet ----------
+// Every picture the scene is made of, drawn once per size on one sheet that the graphics card keeps:
+// the board, and in a strip below it a speck of dust, the readouts and the fans' parts.
+const STRIP = 256;
+let sheet, art; // the sheet's size and the pictures on it, in board units
+// Something for the graphics card to keep. The page draws it itself: every other wallpaper and the
+// control panel would have to wait while the graphics card drew it.
+function own(w, h) {
+  const cv = document.createElement('canvas');
+  cv.width = Math.ceil(w); cv.height = Math.ceil(h);
+  return cv.getContext('2d', { willReadFrequently: true });
+}
+
+function drawSheet() {
+  const c = own(BW * k, (BH + STRIP) * k), whole = v => Math.ceil(v * k) / k;
+  sheet = [c.canvas.width / k, c.canvas.height / k];
+  c.scale(k, k);
+  drawBoard(c);
+  c.clearRect(0, BH, BW + 1, STRIP);
+  // Give a picture its place: x and y are its top left corner, seen from the point it is drawn at. It
+  // starts on a whole pixel, which keeps it as sharp as it is drawn.
+  const top = whole(BH + 2);
+  let left = 0;
+  const place = (x, y, w, h, draw) => {
+    const at = [left, top, w, h];
+    c.save(); c.translate(left - x, top - y); draw?.(c); c.restore();
+    left = whole(left + w + 2);
+    return { x, y, at };
+  };
+  art = {
+    board: { x: 0, y: 0, at: [0, 0, BW, BH] },
+    dust: place(-32, -32, 64, 64, drawSpeck),
+    readouts: [[615, 350, 180, 106], [958, 78, 154, 48], [200, 438, 130, 68], [160, 788, 146, 58]].map(area => place(...area)),
+    cpu: fanArt(FANS[0], place), gpu: fanArt(FANS[2], place),
+  };
+  return c.canvas;
+}
+
+// Print the latest readings on the sheet.
+function print() {
+  gl.activeTexture(gl.TEXTURE0 + images.sheet.unit);
+  for (const { x, y, at } of art.readouts) {
+    const [left, top, w, h] = at.map(v => v * k), c = own(w, h);
+    c.scale(k, k); c.translate(-x, -y); readouts(c);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, Math.round(left), Math.round(top), gl.RGBA, gl.UNSIGNED_BYTE, c.canvas);
+  }
+  printed = true;
+}
+
+// A speck of dust, out of focus.
+function drawSpeck(c) {
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 32);
+  g.addColorStop(0, 'rgba(255,240,215,.55)'); g.addColorStop(0.8, 'rgba(255,240,215,.7)'); g.addColorStop(1, 'rgba(255,240,215,0)');
+  c.fillStyle = g; c.fillRect(-32, -32, 64, 64);
+}
+
+// A fan's blades in the dark, the light that one blade can catch, and the hub.
+function fanArt(f, place) {
+  const r = f.r - 6;
+  // swept blades: narrow at the hub, wide at the rim
+  const r0 = r * 0.27, sweep = 0.55, root = TAU / f.blades * 0.45, tip = TAU / f.blades * 0.8;
+  const P = (rad, a) => [Math.cos(a) * rad, Math.sin(a) * rad];
+  const blade = (c, colors, edge) => {
+    const metal = c.createLinearGradient(r0, 0, ...P(r, sweep));
+    [0, 0.45, 0.76, 1].forEach((at, i) => metal.addColorStop(at, colors[i]));
+    c.fillStyle = metal; c.beginPath(); c.moveTo(r0, 0);
+    c.quadraticCurveTo(...P(r * 0.7, sweep * 0.25), ...P(r, sweep));
+    c.arc(0, 0, r, sweep, sweep + tip);
+    c.quadraticCurveTo(...P(r * 0.62, root + sweep * 0.55), ...P(r0, root));
+    c.fill();
+    c.strokeStyle = edge; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(r0, 0); c.quadraticCurveTo(...P(r * 0.7, sweep * 0.25), ...P(r, sweep)); c.stroke();
+  };
+  return {
+    blades: place(-r - 1, -r - 1, r * 2 + 2, r * 2 + 2, c => {
+      for (let i = 0; i < f.blades; i++) { blade(c, ['#14171c', '#353d46', 'hsl(212,10%,25%)', '#24292f'], 'rgba(255,255,255,.12)'); c.rotate(TAU / f.blades); }
+    }),
+    // added on top, so black leaves the blade as it is
+    light: place(-1, -1, r + 2, r + 2, c => blade(c, ['#000', '#000', 'hsl(212,10%,23%)', '#000'], 'rgba(0,0,0,.12)')),
+    hub: place(-r * 0.3, -r * 0.3, r * 0.6, r * 0.6, c => {
+      c.fillStyle = metal(c, -r * .26, -r * .26, r * .52, r * .52, .46); c.beginPath(); c.arc(0, 0, r * 0.28, 0, TAU); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.08)'; c.beginPath(); c.arc(-r * 0.05, -r * 0.05, r * 0.18, 0, TAU); c.fill();
+    }),
+  };
+}
+
+// ---------- The graphics card's part ----------
+// A frame is one list of pictures from the sheet and of simple shapes, all drawn in one go, and then
+// the finish. Drawn one by one on a 2D canvas, they kept the graphics process, which every wallpaper
+// and the control panel share, busy for most of each frame.
+const PICTURE = 0, LIGHT = 1, GLOW = 2, BAR = 3, RING = 4, PULSE = 5, OUTLINE = 6;
+let list = []; // 16 numbers each: a box, eight that depend on the kind, the color and its strength
+// A picture at (px, py), turned around that point. As LIGHT, it is added to what is below it.
+function picture({ x, y, at }, px, py, alpha = 1, kind = PICTURE, turn = 0, size = 1) {
+  list.push(px + x * size, py + y * size, at[2] * size, at[3] * size, ...at, px, py, turn, kind, 0, 0, 0, alpha);
+}
+// Light around a point, full up to r0 and gone at r1.
+function glow(x, y, r0, r1, color, alpha, falloff = 1) {
+  list.push(x - r1, y - r1, r1 * 2, r1 * 2, x, y, r0, r1, falloff, 0, 0, GLOW, ...color, alpha);
+}
+function bar(x, y, w, h, color, alpha) {
+  list.push(x - 1, y - 1, w + 2, h + 2, x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 0, BAR, ...color, alpha);
+}
+
+const QUAD = `
+layout(location = 0) in vec4 box; layout(location = 1) in vec4 a; layout(location = 2) in vec4 b; layout(location = 3) in vec4 tint;
+uniform vec4 view; uniform vec2 size;
+out vec2 at, uv; flat out vec4 A, B, color;
+void main() {
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+  uv = (a.xy + corner * a.zw) / size;
+  at = b.xy + mat2(cos(b.z), sin(b.z), -sin(b.z), cos(b.z)) * (box.xy + corner * box.zw - b.xy);
+  gl_Position = vec4(at * view.xy + view.zw, 0, 1);
+  A = a; B = b; color = vec4(tint.rgb / 255., tint.a);
+}`;
+const SHAPE = `
+uniform sampler2D sheet; uniform float pixels;
+in vec2 at, uv; flat in vec4 A, B, color; out vec4 o;
+// How much of a pixel lies within an edge that is d away.
+float within(float d) { return clamp(.5 - d * pixels, 0., 1.); }
+float segment(vec2 p, vec2 q) { q -= p; return distance(at, p + q * clamp(dot(at - p, q) / max(dot(q, q), 1e-6), 0., 1.)); }
+void main() {
+  int kind = int(B.w);
+  float light, over = 0.; // shapes are light, which adds up, unless they lie over what is below
+  if (kind <= ${LIGHT}) {
+    o = textureLod(sheet, uv, 0.) * color.a * vec4(1, 1, 1, kind == ${PICTURE});
+    return;
+  } else if (kind == ${GLOW}) {
+    light = pow(clamp((A.w - distance(at, A.xy)) / (A.w - A.z), 0., 1.), B.x);
+  } else if (kind == ${BAR}) {
+    vec2 d = abs(at - A.xy) - A.zw;
+    light = within(d.x) * within(d.y);
+  } else if (kind == ${RING}) {
+    light = within(abs(distance(at, A.xy) - A.z) - A.w); over = 1.;
+  } else if (kind == ${PULSE}) { // from its tail A.xy around the bend A.zw to its head B.xy, brighter toward the head
+    vec2 way = B.xy - A.xy;
+    light = .9 * clamp(dot(at - A.xy, way) / max(dot(way, way), 1e-6), 0., 1.) * within(min(segment(A.xy, A.zw), segment(A.zw, B.xy)) - 1.25)
+      + .35 * within(distance(at, B.xy) - 5.);
+  } else { // an outline with round corners, and its glow
+    vec2 q = abs(at - A.xy) - A.zw + 10.;
+    float d = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - 10.;
+    light = 1. - (1. - .9 * within(abs(d) - 1.)) * (1. - .09 * pixels * exp(-d * d * pixels * pixels / 128.)); over = 1.;
+  }
+  o = vec4(color.rgb, over) * light * color.a;
+}`;
+const ALL = 'void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }';
+// One way of a blur: across, then down. Beyond the edge there is nothing.
+const BLUR = `
+uniform sampler2D from; uniform vec2 cell, way; uniform float sigma; out vec4 o;
+void main() {
+  float all = 0., far = ceil(3. * sigma); o = vec4(0);
+  for (float i = -far; i <= far; i++) {
+    float w = exp(-i * i / (2. * sigma * sigma));
+    vec2 uv = (gl_FragCoord.xy + i * way) * cell;
+    all += w; if (uv == clamp(uv, 0., 1.)) o += w * texture(from, uv);
+  }
+  o /= all;
+}`;
+// The cinematic finish over the scene. Glow and soft focus come from small blurred copies of it, so
+// they cost little.
+const FINISH = `
+uniform sampler2D scene, soft, glow, dust, grade, grain; uniform vec2 page, shift; uniform float glint; out vec4 o;
+void main() {
+  vec2 uv = gl_FragCoord.xy / vec2(textureSize(scene, 0)), down = vec2(uv.x, 1. - uv.y), p = down * page;
+  // soft focus grows from nothing at the centre to full at the corners
+  vec4 s = texture(soft, uv) * .95 * clamp((distance(p, page / 2.) / length(page / 2.) - .35) / .65, 0., 1.);
+  vec3 c = texture(scene, uv).rgb * (1. - s.a) + s.rgb;
+  // a glow around only what is bright
+  vec4 g = texture(glow, uv);
+  c += .5 * clamp(1.54 * g.rgb - .9 * g.a, 0., g.a);
+  // haze from the key light at the top left, falling off across the board
+  c += vec3(1, .882, .706) * .16 * max(0., 1. - distance(p, page * vec2(.1, -.1)) / (.8 * page.x));
+  // a slow glint of light sweeping across the metal
+  vec2 way = page * vec2(.24, .35);
+  c += vec3(1, .941, .863) * .07 * max(0., 1. - abs(2. * dot(p - vec2(glint * page.x, 0), way) / dot(way, way) - 1.));
+  c = min(c + texture(dust, uv).rgb, 1.);
+  // the grade, in soft light: warm from the top left, cool shadows to the bottom right, then the vignette
+  float t = 2. * dot(p, page) / dot(page, page);
+  vec4 tint = mix(mix(vec4(1, .667, .353, .9), vec4(.471, .588, .667, .2), min(t, 1.)), vec4(.118, .471, .667, .9), max(t - 1., 0.));
+  vec3 lit = mix(((16. * c - 12.) * c + 4.) * c, sqrt(c), step(.25, c));
+  c = mix(c, c + (2. * tint.rgb - 1.) * mix(c * (1. - c), lit - c, step(.5, tint.rgb)), .55 * tint.a);
+  c *= 1. - texture(grade, down).a;
+  // film grain, as an overlay
+  vec3 n = texture(grain, (p + shift) / 192.).rgb;
+  o = vec4(mix(c, mix(2. * c * n, 1. - 2. * (1. - c) * (1. - n), step(.5, c)), .045), 1);
+}`;
+
+// What the graphics card keeps, each on a texture unit of its own: pictures the page draws, and those
+// that a pass draws for the next one.
+const IMAGES = ['sheet', 'grain', 'grade', 'scene', 'small', 'across', 'soft', 'glow', 'dust'];
+let images = {}, shapes, blur, look, building = []; // the programs, and those not ready yet
+function setup() {
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  IMAGES.forEach((name, unit) => {
+    const texture = gl.createTexture(), buffer = gl.createFramebuffer();
+    images[name] = { unit, buffer, w: 0, h: 0 };
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    if (name !== 'grain') for (const way of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, way, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  });
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 64, i * 16); gl.vertexAttribDivisor(i, 1); }
+  building = [shapes, blur, look] = [[QUAD, SHAPE], [ALL, BLUR], [ALL, FINISH]].map(sources => {
+    const p = gl.createProgram();
+    sources.forEach((source, i) => {
+      const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+      gl.shaderSource(s, '#version 300 es\nprecision highp float;' + source); gl.compileShader(s); gl.attachShader(p, s);
+    });
+    gl.linkProgram(p);
+    return p;
+  });
+}
+
+// Whether the programs are ready. Using one before that would make every other page wait for it.
+function ready() {
+  const done = building.length && gl.getExtension('KHR_parallel_shader_compile');
+  if (done && !building.every(p => gl.getProgramParameter(p, done.COMPLETION_STATUS_KHR))) return false;
+  for (const p of building) use(p, Object.fromEntries(IMAGES.map(name => [name, images[name].unit])));
+  building = [];
+  return true;
+}
+
+// Fill an image from a canvas, or give it a size to be drawn into.
+function fill(name, w, h, from = null) {
+  Object.assign(images[name], { w, h });
+  gl.activeTexture(gl.TEXTURE0 + images[name].unit);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, from);
+}
+
+// Draw into an image from now on, or onto the screen.
+function into(name) {
+  const { buffer, w, h } = images[name] || { buffer: null, w: canvas.width, h: canvas.height };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, buffer); gl.viewport(0, 0, w, h);
+}
+
+// Use a program with these values: lists of numbers, or the unit of an image.
+function use(program, values) {
+  gl.useProgram(program);
+  for (const [name, v] of Object.entries(values)) {
+    const at = gl.getUniformLocation(program, name);
+    if (v.length) gl[`uniform${v.length}fv`](at, v); else gl.uniform1i(at, v);
+  }
+}
+
+// Draw the list. view turns its units into the screen's: two scales, and where the top left corner is.
+function drawList(view) {
+  gl.enable(gl.BLEND);
+  use(shapes, { view, size: sheet, pixels: [k] });
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STREAM_DRAW);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, list.length / 16);
+  list = [];
+}
+
+// Fill all of an image, or of the screen, with what a program makes of the others.
+function pass(name, program, values) {
+  into(name);
+  gl.disable(gl.BLEND);
+  use(program, values);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 
 // ---------- Animation ----------
@@ -444,121 +701,53 @@ function spawnPulse(t, fast) {
   pulses.push({ t, d: 0, v: rr(260, 520) * (fast ? 1.8 : 1), trail: rr(40, 90) });
 }
 
-function rgbColor(offset, time, light = 60) {
-  const h = S.rainbow ? (time * 40 + offset) % 360 : S.hue;
-  return `hsl(${h},100%,${light}%)`;
+// The red, green and blue of the lighting, each up to 255.
+function rgbColor(offset, light = 0.6) {
+  const h = (S.rainbow ? time * 40 + offset : S.hue) / 30, a = Math.min(light, 1 - light);
+  return [0, 8, 4].map(n => 255 * (light - a * Math.max(-1, Math.min((n + h) % 12 - 3, 9 - (n + h) % 12, 1))));
 }
 
-function drawFan(f, time) {
-  const r = f.r - 6;
-  ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a);
-  // swept blades: narrow at the hub, wide at the rim
-  const r0 = r * 0.27, sweep = 0.55, root = TAU / f.blades * 0.45, tip = TAU / f.blades * 0.8;
-  const P = (rad, a) => [Math.cos(a) * rad, Math.sin(a) * rad];
-  for (let i = 0; i < f.blades; i++) {
-    const a = i * TAU / f.blades;
-    const g = ctx.createLinearGradient(...P(r0, a), ...P(r, a + sweep));
-    const shine = 0.5 + 0.5 * Math.cos(a + f.a + 2.2);
-    g.addColorStop(0, '#14171c'); g.addColorStop(0.45, '#353d46');
-    g.addColorStop(0.76, 'hsl(212,10%,' + (25 + shine * 23) + '%)');
-    g.addColorStop(1, '#24292f');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(...P(r0, a));
-    ctx.quadraticCurveTo(...P(r * 0.7, a + sweep * 0.25), ...P(r, a + sweep));
-    ctx.arc(0, 0, r, a + sweep, a + sweep + tip);
-    ctx.quadraticCurveTo(...P(r * 0.62, a + root + sweep * 0.55), ...P(r0, a + root));
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(...P(r0, a)); ctx.quadraticCurveTo(...P(r * 0.7, a + sweep * 0.25), ...P(r, a + sweep)); ctx.stroke();
+function drawFan({ x, y, r, a, blades, kind }) {
+  picture(art[kind].blades, x, y, 1, PICTURE, a);
+  // each blade shines as it turns through the light from the top left
+  for (let i = 0; i < blades; i++) {
+    const turn = a + i * TAU / blades;
+    picture(art[kind].light, x, y, 0.5 + 0.5 * Math.cos(turn + 2.2), LIGHT, turn);
   }
-  ctx.restore();
-  // hub
-  ctx.fillStyle = metal(ctx, f.x - r * .26, f.y - r * .26, r * .52, r * .52, .46); ctx.beginPath(); ctx.arc(f.x, f.y, r * 0.28, 0, TAU); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.arc(f.x - r * 0.05, f.y - r * 0.05, r * 0.18, 0, TAU); ctx.fill();
-  if (S.rgb) {
-    ctx.strokeStyle = rgbColor(f.x * 0.2, time); ctx.lineWidth = 3; ctx.globalAlpha = 0.85;
-    ctx.beginPath(); ctx.arc(f.x, f.y, f.r + 4, 0, TAU); ctx.stroke(); ctx.globalAlpha = 1;
-  }
+  picture(art[kind].hub, x, y);
+  if (S.rgb) list.push(x - r - 8, y - r - 8, r * 2 + 16, r * 2 + 16, x, y, r + 4, 1.5, 0, 0, 0, RING, ...rgbColor(x * 0.2), 0.85);
 }
 
-// ---------- Cinematic finish ----------
-// Drawn over the board each frame: a slow camera drift, glow around what shines, soft focus toward
-// the edges, a warm and cool grade, a vignette, drifting dust and film grain. Glow and focus come
-// from a small copy of the frame, so they cost little.
-const post = {
-  small: document.createElement('canvas'), soft: document.createElement('canvas'), glow: document.createElement('canvas'),
-  mask: document.createElement('canvas'), grade: document.createElement('canvas'), sw: 0, sh: 0,
-};
-const bokeh = document.createElement('canvas');
-bokeh.width = bokeh.height = 64;
-{
-  const g = bokeh.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  r.addColorStop(0, 'rgba(255,240,215,.55)'); r.addColorStop(0.8, 'rgba(255,240,215,.7)'); r.addColorStop(1, 'rgba(255,240,215,0)');
-  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
-}
 const motes = Array.from({ length: 34 }, () => ({
   x: Math.random(), y: Math.random(), r: 3 + Math.random() ** 2 * 16, vx: (Math.random() - 0.3) * 0.006, vy: -0.002 - Math.random() * 0.006,
   a: 0.03 + Math.random() * 0.08, tw: Math.random() * TAU,
 }));
 let cam = { x: 0, y: 0 };
 
-function sizePost() {
-  const p = post;
-  p.sw = Math.min(480, Math.ceil(W / 4)); p.sh = Math.max(1, Math.round(p.sw * H / W));
-  for (const c of [p.small, p.soft, p.glow, p.mask, p.grade]) { c.width = p.sw; c.height = p.sh; }
-  const cx = p.sw / 2, cy = p.sh / 2, far = Math.hypot(cx, cy);
-  // Soft focus grows from nothing at the centre to full at the corners.
-  let g = p.mask.getContext('2d'), r = g.createRadialGradient(cx, cy, far * 0.35, cx, cy, far);
-  r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(1, 'rgba(0,0,0,.95)');
-  g.fillStyle = r; g.fillRect(0, 0, p.sw, p.sh);
-  // Vignette, darkest in the bottom right, away from the light.
-  g = p.grade.getContext('2d');
-  r = g.createRadialGradient(cx * 0.9, cy * 0.85, far * 0.3, cx, cy, far * 1.05);
-  r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(0.65, 'rgba(0,0,0,.28)'); r.addColorStop(1, 'rgba(0,0,0,.78)');
-  g.fillStyle = r; g.fillRect(0, 0, p.sw, p.sh);
+// The vignette, darkest in the bottom right, away from the light.
+function drawGrade(w, h) {
+  const c = own(w, h), cx = w / 2, cy = h / 2, far = Math.hypot(cx, cy);
+  const g = c.createRadialGradient(cx * 0.9, cy * 0.85, far * 0.3, cx, cy, far * 1.05);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.65, 'rgba(0,0,0,.28)'); g.addColorStop(1, 'rgba(0,0,0,.78)');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  return c.canvas;
 }
 
 function finish(dt) {
-  const p = post, sc = p.small.getContext('2d'), so = p.soft.getContext('2d'), gl = p.glow.getContext('2d');
-  sc.drawImage(canvas, 0, 0, p.sw, p.sh);
-  // glow: only what is bright, blurred, added back
-  gl.clearRect(0, 0, p.sw, p.sh);
-  gl.filter = 'blur(3px) brightness(0.55) contrast(2.8)'; gl.drawImage(p.small, 0, 0); gl.filter = 'none';
-  // soft focus: a blurred copy that shows only toward the edges
-  so.globalCompositeOperation = 'source-over'; so.clearRect(0, 0, p.sw, p.sh);
-  so.filter = 'blur(1.4px)'; so.drawImage(p.small, 0, 0); so.filter = 'none';
-  so.globalCompositeOperation = 'destination-in'; so.drawImage(p.mask, 0, 0); // the mask is clear at the centre, so only the edges stay
-  so.globalCompositeOperation = 'source-over';
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.globalAlpha = 1; ctx.drawImage(p.soft, 0, 0, W, H);
-  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5; ctx.drawImage(p.glow, 0, 0, W, H);
-  // haze from the key light at the top left, falling off across the board
-  const haze = ctx.createRadialGradient(W * 0.1, -H * 0.1, 0, W * 0.1, -H * 0.1, W * 0.8);
-  haze.addColorStop(0, 'rgba(255,225,180,.16)'); haze.addColorStop(1, 'rgba(255,225,180,0)');
-  ctx.globalAlpha = 1; ctx.fillStyle = haze; ctx.fillRect(0, 0, W, H);
-  // a slow glint of light sweeping across the metal
-  const t = (time % 16) / 16, sx = (t * 1.6 - 0.3) * W, band = W * 0.12;
-  const sweep = ctx.createLinearGradient(sx - band, 0, sx + band, H * 0.35);
-  sweep.addColorStop(0, 'rgba(255,240,220,0)'); sweep.addColorStop(0.5, 'rgba(255,240,220,.07)'); sweep.addColorStop(1, 'rgba(255,240,220,0)');
-  ctx.globalAlpha = 1; ctx.fillStyle = sweep; ctx.fillRect(0, 0, W, H);
   // dust and out-of-focus specks drifting through the light
   for (const m of motes) {
     m.x = (m.x + m.vx * dt + 1) % 1; m.y = (m.y + m.vy * dt + 1) % 1;
-    ctx.globalAlpha = m.a * (0.6 + 0.4 * Math.sin(time * 0.7 + m.tw)) * (1.25 - m.y * 0.6);
-    const d = m.r * Math.max(W, H) / 1000;
-    ctx.drawImage(bokeh, m.x * W - d, m.y * H - d, d * 2, d * 2);
+    picture(art.dust, m.x * W, m.y * H, m.a * (0.6 + 0.4 * Math.sin(time * 0.7 + m.tw)) * (1.25 - m.y * 0.6), LIGHT, 0, m.r * Math.max(W, H) / 32000);
   }
-  // grade: warm light from the top left, cool shadows to the bottom right, then the vignette
-  ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.55;
-  const tint = ctx.createLinearGradient(0, 0, W, H);
-  tint.addColorStop(0, 'rgba(255,170,90,.9)'); tint.addColorStop(0.5, 'rgba(120,150,170,.2)'); tint.addColorStop(1, 'rgba(30,120,170,.9)');
-  ctx.fillStyle = tint; ctx.fillRect(0, 0, W, H);
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.drawImage(p.grade, 0, 0, W, H);
-  // film grain
-  const gx = Math.floor(Math.random() * 192), gy = Math.floor(Math.random() * 192);
-  ctx.save(); ctx.globalCompositeOperation = 'overlay'; ctx.globalAlpha = 0.045; ctx.translate(-gx, -gy);
-  ctx.fillStyle = ctx.createPattern(grain, 'repeat'); ctx.fillRect(gx, gy, W, H); ctx.restore();
+  into('dust'); gl.clear(gl.COLOR_BUFFER_BIT);
+  drawList([2 / W, -2 / H, -1, 1]);
+  const cell = [1 / images.small.w, 1 / images.small.h];
+  pass('small', blur, { from: images.scene.unit, cell, way: [0, 0], sigma: [0.1] }); // as it is, only small
+  for (const [name, sigma] of [['soft', 1.4], ['glow', 3]]) {
+    pass('across', blur, { from: images.small.unit, cell, way: [1, 0], sigma: [sigma] });
+    pass(name, blur, { from: images.across.unit, cell, way: [0, 1], sigma: [sigma] });
+  }
+  pass('screen', look, { page: [W, H], glint: [time % 16 / 10 - 0.42], shift: [Math.floor(Math.random() * 192), Math.floor(Math.random() * 192)] });
 }
 
 let pointer = null, hover = null, last = performance.now(), time = 0;
@@ -566,15 +755,13 @@ const spawnAcc = Object.fromEntries(KINDS.map(k => [k, 0]));
 function frame(now) {
   requestAnimationFrame(frame);
   if (window.innerWidth !== W || window.innerHeight !== H) resize();
-  if (!W || !H) return;
+  if (!W || !H || !gl || !ready()) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt;
 
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.fillStyle = '#06120d'; ctx.fillRect(0, 0, W, H);
   // The camera drifts a few pixels, so the board is drawn a little larger than it needs to be.
   cam = S.cinema ? { x: Math.sin(time * 0.11) * W * 0.008, y: Math.cos(time * 0.083) * H * 0.008 } : { x: 0, y: 0 };
-  ctx.drawImage(board, ox + cam.x, oy + cam.y, BW * scale, BH * scale);
-  ctx.setTransform(scale * DPR, 0, 0, scale * DPR, (ox + cam.x) * DPR, (oy + cam.y) * DPR);
+  const view = [2 * scale / W, -2 * scale / H, 2 * (ox + cam.x) / W - 1, 1 - 2 * (oy + cam.y) / H];
+  picture(art.board, 0, 0);
 
   // CPU warmth: a slow glow under the heat spreader edges
   if (!live) { // idle demo: a slow, made-up load
@@ -582,72 +769,56 @@ function frame(now) {
     Object.assign(target, { cpu: sim, gpu: sim * 0.7, mem: sim * 0.8, net: 0.2, power: sim * 0.85 });
   }
   for (const k of KINDS) level[k] += (target[k] - level[k]) * Math.min(1, dt * 3);
-  const cp = part('cpu'), load = level.cpu;
-  ctx.globalCompositeOperation = 'lighter';
-  const hg = ctx.createRadialGradient(cp.x + cp.w / 2, cp.y + cp.h / 2, cp.w * 0.45, cp.x + cp.w / 2, cp.y + cp.h / 2, cp.w * 0.85);
-  hg.addColorStop(0, `rgba(255,120,40,${0.05 + load * 0.14})`); hg.addColorStop(1, 'rgba(255,120,40,0)');
-  ctx.fillStyle = hg; ctx.fillRect(cp.x - cp.w * 0.4, cp.y - cp.h * 0.4, cp.w * 1.8, cp.h * 1.8);
+  const cp = part('cpu');
+  glow(cp.x + cp.w / 2, cp.y + cp.h / 2, cp.w * 0.45, cp.w * 0.85, [255, 120, 40], 0.05 + level.cpu * 0.14);
 
   // data pulses
   for (const k of KINDS) {
     spawnAcc[k] += dt * (0.5 + 14 * level[k]);
     while (spawnAcc[k] > 1) { spawnAcc[k]--; spawnPulse(byKind[k][(rnd() * byKind[k].length) | 0]); }
   }
-  ctx.lineCap = 'round';
   for (let i = pulses.length - 1; i >= 0; i--) {
     const p = pulses[i];
     p.d += p.v * dt;
     if (p.d - p.trail > p.t.len) { pulses.splice(i, 1); continue; }
-    const [r, g, b] = p.t.color;
-    const pts = span(p.t, Math.max(0, p.d - p.trail), Math.min(p.d, p.t.len));
-    const tail = pts[0], head = pts[pts.length - 1];
-    const lg = ctx.createLinearGradient(tail[0], tail[1], head[0], head[1]);
-    lg.addColorStop(0, `rgba(${r},${g},${b},0)`); lg.addColorStop(1, `rgba(${r},${g},${b},.9)`);
-    ctx.strokeStyle = lg; ctx.lineWidth = 2.5;
-    ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
-    ctx.fillStyle = `rgba(${r},${g},${b},.35)`; ctx.beginPath(); ctx.arc(head[0], head[1], 5, 0, TAU); ctx.fill();
+    // from its tail around the bend, if it is on one, to its head
+    const [tail, bend, head = bend] = span(p.t, Math.max(0, p.d - p.trail), Math.min(p.d, p.t.len));
+    const xs = [tail[0], bend[0], head[0]], ys = [tail[1], bend[1], head[1]], x = Math.min(...xs) - 6, y = Math.min(...ys) - 6;
+    list.push(x, y, Math.max(...xs) + 6 - x, Math.max(...ys) + 6 - y, ...tail, ...bend, ...head, 0, PULSE, ...p.t.color, 1);
   }
 
   // RGB on the RAM and the graphics card
   if (S.rgb) {
     const ram = part('ram');
     for (let i = 0; i < 4; i++) {
-      ctx.fillStyle = rgbColor(i * 30, time); ctx.globalAlpha = 0.85;
-      ctx.fillRect(ram.x + i * 48 + 2, ram.y + 2, 26, 22);
-      ctx.globalAlpha = 0.25; ctx.fillRect(ram.x + i * 48 - 6, ram.y - 6, 42, 38);
+      const x = ram.x + i * 48, y = ram.y, color = rgbColor(i * 30);
+      bar(x + 2, y + 2, 26, 22, color, 0.85);
+      bar(x - 6, y - 6, 42, 38, color, 0.25);
       // the light spills onto the board around the sticks
-      const sp = ctx.createRadialGradient(ram.x + i * 48 + 15, ram.y + 40, 4, ram.x + i * 48 + 15, ram.y + 40, 150);
-      sp.addColorStop(0, rgbColor(i * 30, time, 55).replace('hsl', 'hsla').replace(')', ',.22)')); sp.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 1; ctx.fillStyle = sp; ctx.fillRect(ram.x + i * 48 - 135, ram.y - 110, 300, 300);
+      glow(x + 15, y + 40, 4, 150, rgbColor(i * 30, 0.55), 0.22, 2);
     }
-    const gp = part('gpu');
-    for (let i = 0; i < 20; i++) {
-      ctx.fillStyle = rgbColor(i * 12, time); ctx.globalAlpha = 0.8;
-      ctx.fillRect(gp.x + 30 + i * 62, gp.y + gp.h - 12, 56, 5);
-    }
-    for (let i = 0; i < 7; i++) {
-      const sx = gp.x + 110 + i * 190, sp = ctx.createRadialGradient(sx, gp.y + gp.h + 6, 4, sx, gp.y + gp.h + 6, 130);
-      sp.addColorStop(0, rgbColor(i * 50, time, 55).replace('hsl', 'hsla').replace(')', ',.2)')); sp.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 1; ctx.fillStyle = sp; ctx.fillRect(sx - 130, gp.y + gp.h - 120, 260, 260);
-    }
-    ctx.globalAlpha = 1;
+    const gp = part('gpu'), below = gp.y + gp.h;
+    for (let i = 0; i < 20; i++) bar(gp.x + 30 + i * 62, below - 12, 56, 5, rgbColor(i * 12), 0.8);
+    for (let i = 0; i < 7; i++) glow(gp.x + 110 + i * 190, below + 6, 4, 130, rgbColor(i * 50, 0.55), 0.2, 2);
   }
-  ctx.globalCompositeOperation = 'source-over';
 
   // fans
-  for (const f of FANS) { f.a += dt * f.speed * 9 * (0.3 + 1.4 * level[f.kind]); drawFan(f, time); }
+  for (const f of FANS) { f.a += dt * f.speed * 9 * (0.3 + 1.4 * level[f.kind]); drawFan(f); }
 
-  readouts();
-  ctx.globalAlpha = 1;
+  if (live) {
+    if (!printed) print();
+    for (const p of art.readouts) picture(p, 0, 0);
+  }
+  into(S.cinema ? 'scene' : 'screen');
+  drawList(view);
   if (S.cinema) finish(dt);
 
   // highlight the part under the mouse
-  ctx.setTransform(scale * DPR, 0, 0, scale * DPR, (ox + cam.x) * DPR, (oy + cam.y) * DPR);
   updateHover();
   if (hover) {
-    ctx.strokeStyle = 'rgba(78,242,255,.9)'; ctx.lineWidth = 2; ctx.shadowColor = '#4ef2ff'; ctx.shadowBlur = 16;
-    ctx.beginPath(); ctx.roundRect(hover.x, hover.y, hover.w, hover.h, 10); ctx.stroke();
-    ctx.shadowBlur = 0;
+    const { x, y, w, h } = hover, far = 30 / k;
+    list.push(x - far, y - far, w + far * 2, h + far * 2, x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, 0, OUTLINE, 78, 242, 255, 1);
+    drawList(view);
   }
 }
 
@@ -692,8 +863,25 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(W, H, 1));
   if (!W || !H) return;
   canvas.width = Math.ceil(W * DPR); canvas.height = Math.ceil(H * DPR);
-  scale = Math.max(W / BW, H / BH) * 1.04; ox = (W - BW * scale) / 2; oy = (H - BH * scale) / 2;
-  drawBoard(); sizePost();
+  scale = Math.max(W / BW, H / BH) * 1.04; ox = (W - BW * scale) / 2; oy = (H - BH * scale) / 2; k = scale * DPR;
+  const pictures = drawSheet();
+  if (!gl) return still(pictures);
+  const w = Math.min(480, Math.ceil(W / 4)), h = Math.max(1, Math.round(w * H / W));
+  fill('sheet', pictures.width, pictures.height, pictures); printed = false;
+  fill('grain', 192, 192, grain);
+  fill('grade', w, h, drawGrade(w, h));
+  for (const name of ['small', 'across', 'soft', 'glow']) fill(name, w, h);
+  fill('scene', canvas.width, canvas.height);
+  fill('dust', Math.ceil(canvas.width / 2), Math.ceil(canvas.height / 2));
+}
+
+// Without a graphics card that can draw it, the machine stands still.
+function still(pictures) {
+  const c = canvas.getContext('2d');
+  c.setTransform(k, 0, 0, k, ox * DPR, oy * DPR);
+  const put = ({ x, y, at }, px, py) => c.drawImage(pictures, ...at.map(v => v * k), px + x, py + y, at[2], at[3]);
+  put(art.board, 0, 0);
+  for (const f of FANS) { put(art[f.kind].blades, f.x, f.y); put(art[f.kind].hub, f.x, f.y); }
 }
 
 // The hue, in degrees, of a color such as "#4ef2ff".
@@ -715,10 +903,10 @@ window.livelyPropertyListener = (name, val) => {
   }
 };
 
-// While paused, Windows may free the GPU memory behind the canvases. Redraw everything on return.
-const redraw = () => { W = 0; };
-document.addEventListener('visibilitychange', () => { if (!document.hidden) redraw(); });
-canvas.addEventListener('contextrestored', redraw);
+// When the graphics driver restarts, everything the graphics card kept is gone.
+canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => { setup(); W = 0; });
+if (gl) setup();
 resize();
 requestAnimationFrame(frame);
 })();

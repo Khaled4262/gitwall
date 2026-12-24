@@ -11,7 +11,7 @@ cargo build --release
 powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 ```
 
-It runs the unit tests that need a desktop, then runs the build from a fresh folder for about two minutes and checks that it starts, fills every monitor exactly, runs only once, keeps the panel on its own page, passes the mouse on, pauses behind a maximized window, plays a video, a picture, a web wallpaper, a shader, a scene and a website, loads a web wallpaper again after its page crashes and keeps the crash dump on the PC until gitwall starts again, draws the calendar over it without the page seeing the events (from a test `calendar.json`), checks that a paused shader stops drawing, sends live system readings and the playing song to the wallpapers that ask for them (with a silent test song) but to an added wallpaper only once allowed, keeps an added wallpaper offline (no internet, no server on the PC, no WebRTC) until its **The internet** switch is on, frees the graphics card behind a maximized window and draws again after, keeps its settings after a restart, leaves out a wallpaper it was still loading when it stopped until it is chosen again, quits cleanly, and removes its shortcuts, its start with Windows and its data when asked. The website check needs internet. Run it while signed in: with the screen locked or the screen saver on, gitwall pauses everything, so the script checks that instead and skips what plays. It puts the shortcuts and the start with Windows back as they were.
+It runs the unit tests that need a desktop, then runs the build from a fresh folder for about two minutes and checks that it starts, fills every monitor exactly, runs only once, keeps the panel on its own page, passes the mouse on, pauses behind a maximized window, plays a video, a picture, a web wallpaper, a shader, a scene and a website (only once allowed), loads a web wallpaper again after its page crashes and keeps the crash dump on the PC until gitwall starts again, draws the calendar over it without the page seeing the events (from a test `calendar.json`), checks that a paused shader stops drawing, sends live system readings and the playing song to the wallpapers that ask for them (with a silent test song) but to an added wallpaper only once allowed, keeps an added wallpaper offline (no internet, no server on the PC, no WebRTC) until its **Internet** switch is on, frees the graphics card behind a maximized window and draws again after, keeps its settings after a restart, leaves out a wallpaper it was still loading when it stopped until it is chosen again, quits cleanly, and removes its shortcuts, its start with Windows and its data when asked. The website check needs internet. Run it while signed in: with the screen locked or the screen saver on, gitwall pauses everything, so the script checks that instead and skips what plays. It puts the shortcuts and the start with Windows back as they were.
 
 Then measure the built-in wallpapers, on mains power and with nothing else busy:
 
@@ -25,12 +25,13 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] Run `gitwall.exe`. The panel opens, and Koi Pond plays behind the desktop icons.
 - [ ] The desktop icons stay visible and clickable on top of the wallpaper.
-- [ ] Tray icon > **Quit**, and the panel's **Hold to quit** button (held for a second). The normal Windows wallpaper comes back, with no frozen frame left, and `gitwall.exe` is gone from Task Manager within 5 seconds.
+- [ ] Tray icon > **Quit gitwall**, and **Quit gitwall** in the panel's **App** tab. The normal Windows wallpaper comes back, with no frozen frame left, and `gitwall.exe` is gone from Task Manager within 5 seconds.
 
 ## Displays
 
-- [ ] Pick a different wallpaper for **Display 2** only. Display 1 doesn't change.
-- [ ] Press **Display 2** in the panel. The wallpaper shows on Display 2 alone and Display 1 shows the normal Windows wallpaper. **All displays** brings it back on both.
+- [ ] The panel's model shows every monitor where it stands in Windows' display settings, to scale.
+- [ ] Click Display 2 in the model, then a different wallpaper. Only Display 2 changes, in the model and on the desktop. Dragging a wallpaper onto Display 1 changes only that one.
+- [ ] Press **Only on Display 2**. Display 1 shows the normal Windows wallpaper. **All displays**, then a wallpaper, brings it back on both.
 - [ ] Change the scale (Settings > Display > Scale) on one monitor. The wallpaper refits within a few seconds.
 - [ ] Unplug or disable a monitor, then bring it back. Each wallpaper returns to the right screen.
 - [ ] Restart Explorer from Task Manager. The wallpaper comes back within a few seconds.
@@ -39,7 +40,7 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] Koi Pond: the fish swim away from the mouse, and double-clicking a lily pad flips it.
 - [ ] Inside the Machine: at 125% or 150% Windows scaling, move across the CPU, memory and graphics card edges. The highlight should follow the visible component, even with camera drift on. Hold still over the CPU and check that its load updates.
-- [ ] Turn off **Wallpaper reacts to the mouse**. The wallpaper stops reacting, and desktop icons still work.
+- [ ] Turn off **Mouse interaction**. The wallpaper stops reacting, and desktop icons still work.
 
 ## Live data
 
@@ -50,28 +51,30 @@ It shows each one for 30 seconds (or as many as you give after `--bench`), write
 
 - [ ] A full-screen video or game pauses the wallpaper behind it, a shader included (its graphics card use in Task Manager drops to zero).
 - [ ] On a laptop, unplug the charger. The wallpaper pauses.
-- [ ] Tray icon > **Pause** and the panel's **Pause** button stay in step: while paused, the button reads **Resume**.
+- [ ] Tray icon > **Pause wallpapers** and the panel's pause button stay in step. While paused, the model and its light are dim, and the button's two bars fold into a triangle.
 
 ## Panel
 
-- [ ] Choose **Take a tour**, try the highlighted controls, go back, and exit with Esc. Replay it and finish. Check that the display step appears only with multiple monitors and that reopening the panel does not restart the tour.
-- [ ] The frame-rate slider's dot clings to 30, 60, 120 and Max, and the readout above it follows. Switches can be dragged and tapped, and the page bounces at its top and bottom when scrolled past the end with the mouse wheel.
-- [ ] The sun/moon button beside pause switches the panel between dark and light at once, and the pause button folds its two bars into a triangle and back as you click it.
-- [ ] **Ctrl K** opens the command box: typing narrows the list, the arrows move, Enter runs a command and Esc closes it. Try pause, the theme, a wallpaper, a frame rate and **Quit gitwall**. Nothing in it deletes gitwall.
-- [ ] Vinyl, with **Your PC's volume** allowed under **More**: dragging the knob up and down changes Windows' volume, and the readout follows.
-- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away. Check the clock and calendar on Koi Pond, a shader and a picture: gitwall draws them itself over each kind.
-- [ ] **Change wallpaper** set to 1 hour moves each display on to the next wallpaper after an hour (websites are skipped), and the panel shows the new one.
-- [ ] **Add files**: add a `.wgsl` file with a mistake in it and choose it. A message names the line and the problem.
-- [ ] Wallpaper settings: change a Koi Pond setting, then **Reset to defaults**.
-- [ ] **Add files**: add a Lively `.zip` whose `LivelyInfo.json` has `"Arguments": "--system-information"`. gitwall asks whether it may see how busy the PC is, with **Don't allow** as the default: after pressing Enter its readings stay empty. Turn it on under **Wallpaper permissions** and they show. Edit a file in its folder and choose it again: gitwall asks again.
-- [ ] **Internet**: add a web wallpaper that loads something from the internet, such as a weather or news wallpaper. It shows nothing from the internet until you turn on **The internet** under **Wallpaper permissions**, and after you edit one of its files the switch is off again.
-- [ ] **Add files**: add a video, a picture and a Lively `.zip`. Each one shows in the list.
+- [ ] Start **App > Guided tour**, try the control under the spotlight, go back, and leave with Esc. Replay it and finish. The step about choosing a display appears only with several monitors, and reopening the panel doesn't restart the tour.
+- [ ] The panel moves by its top edge, and its buttons minimize and close it. Closing it leaves the wallpapers playing. Its corners are round on Windows 11.
+- [ ] Choose each wallpaper in turn. Its picture flies onto the model, and the light on the panel's wall takes its colors. A white picture and a black one leave every word readable, in both themes.
+- [ ] The frame-rate slider clings to 30, 60, 120 and Max, the readout above it follows, and the dot below it moves at that rate for a few seconds. Switches can be dragged and clicked.
+- [ ] **App > Theme** switches the panel between light and dark at once.
+- [ ] **Ctrl K** opens the search: typing narrows the list, the arrows move, Enter runs the choice and Esc closes it. Try pause, the theme, a wallpaper, a frame rate and **Quit gitwall**. Nothing in it uninstalls gitwall.
+- [ ] Vinyl, with **Volume control** on under **Permissions**: dragging the knob up and down changes Windows' volume, and the readout follows.
+- [ ] Frame rate, brightness, desktop icons, clock and calendar each take effect right away, on the desktop and on the model. Check the clock and calendar on Koi Pond, a shader and a picture: gitwall draws them itself over each kind.
+- [ ] **Rotate wallpapers** set to **Hourly** moves each display on to the next wallpaper after an hour (websites are skipped), and the panel shows the new one.
+- [ ] **Add wallpaper**: add a `.wgsl` file with a mistake in it and choose it. A message in the panel names the line and the problem.
+- [ ] Change a Koi Pond setting in the **Wallpaper** tab, then **Reset**.
+- [ ] **Add wallpaper**: add a Lively `.zip` whose `LivelyInfo.json` has `"Arguments": "--system-information"`. gitwall asks whether to allow it PC activity, with **Don't allow** as the default: after pressing Enter its readings stay empty. Turn on **PC activity** under **Permissions** and they show. Edit a file in its folder and choose it again: gitwall asks again.
+- [ ] **Internet**: add a web wallpaper that loads something from the internet, such as a weather or news wallpaper. It shows nothing from the internet until you turn on **Internet** under **Permissions**, and after you edit one of its files the switch is off again.
+- [ ] **Add wallpaper**: add a video, a picture and a Lively `.zip`. Each one shows in the list, a page without a preview in colors of its own.
 - [ ] Drag a picture from File Explorer onto the panel. It shows in the list. A `.txt` file dropped the same way gets a message instead.
 - [ ] A `.url` shortcut to an `https://` address, put in `wallpapers/`, shows in the list and opens the site.
-- [ ] The panel follows Windows' light and dark mode (Settings > Personalization > Colors), and fits when made 320 px wide. With Settings > Accessibility > Visual effects > **Animation effects** off, nothing in it moves. Tab reaches every control, and Enter or Space works each one.
+- [ ] The panel follows Windows' light and dark mode (Settings > Personalization > Colors), and fits a small screen: 1280 x 720 at 175% scaling. With Settings > Accessibility > Visual effects > **Animation effects** off, nothing in it moves. Tab reaches every control, and Enter or Space works each one.
 - [ ] Calendar: put an all-day event for today in `calendar.json`. It shows as "Today" on today's date.
 - [ ] **Start with Windows**: sign out and back in. gitwall starts without opening the panel.
-- [ ] **Shortcut on the desktop** adds a working icon.
+- [ ] **App > Desktop shortcut** adds a working icon.
 
 ## Security
 
@@ -79,7 +82,7 @@ The unit tests and the app check cover what a script can reach of [SECURITY.md](
 
 - [ ] `scripts\package.ps1` stops in a checkout with uncommitted changes. In a clean one, it finishes only if `gitwall.exe` has the C runtime built in, Control Flow Guard, shadow stacks and DLLs from System32 only.
 - [ ] Copy any DLL into the gitwall folder twice, as `dwmapi.dll` and as `dxcompiler.dll`, then start gitwall. It runs as usual, and in PowerShell `(Get-Process gitwall).Modules.FileName` lists neither copy.
-- [ ] **More > Hold to delete**: a click does nothing, and holding it (or Enter) for under a second does nothing. Held to the end, gitwall quits, and nothing of it is left in the Start menu, on the desktop, in Task Manager's **Startup apps** or in `%LOCALAPPDATA%`. The gitwall folder is as it was.
+- [ ] **App > Hold to uninstall**: a click does nothing, and holding it (or Enter) for under a second does nothing. Held to the end, gitwall quits, and nothing of it is left in the Start menu, on the desktop, in Task Manager's **Startup apps** or in `%LOCALAPPDATA%`. The gitwall folder is as it was.
 - [ ] Download the zip from the draft release. `gh attestation verify gitwall-<version>.zip --repo Khaled4262/gitwall` passes, and `Get-FileHash` gives the SHA-256 in the release notes.
 - [ ] With the commit hooks on (see [CONTRIBUTING.md](CONTRIBUTING.md)), a commit that adds a file with your email address in it is stopped.
 

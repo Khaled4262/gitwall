@@ -112,12 +112,12 @@ struct System {
     names: Value,
     cpu: (u64, u64),
     net: (u64, u64, Instant),
-    gpu: Option<(PDH_HQUERY, PDH_HCOUNTER)>,
+    gpu: Option<GpuCounter>,
 }
 
 impl System {
     fn new() -> System {
-        let mut s = System { names: json!({}), cpu: cpu_times(), net: (0, 0, Instant::now()), gpu: gpu_counter() };
+        let mut s = System { names: json!({}), cpu: cpu_times(), net: (0, 0, Instant::now()), gpu: GpuCounter::new() };
         let (down, up, card) = net_totals();
         s.net = (down, up, Instant::now());
         s.names = json!({ "NameCpu": cpu_name(), "NameGpu": gpu_name(), "NameNetCard": card });
@@ -143,20 +143,12 @@ impl System {
         let mut out = self.names.clone();
         let o = out.as_object_mut().expect("object");
         o.insert("CurrentCpu".into(), json!(cpu.clamp(0.0, 100.0)));
-        o.insert("CurrentGpu3D".into(), json!(self.gpu.map_or(0.0, |(q, c)| gpu_busy(q, c, None))));
+        o.insert("CurrentGpu3D".into(), json!(self.gpu.as_ref().map_or(0.0, |g| g.busy(None))));
         o.insert("TotalRam".into(), json!(mem.ullTotalPhys / MB));
         o.insert("CurrentRamAvail".into(), json!(mem.ullAvailPhys / MB));
         o.insert("CurrentNetDown".into(), json!(net_down));
         o.insert("CurrentNetUp".into(), json!(net_up));
         out
-    }
-}
-
-impl Drop for System {
-    fn drop(&mut self) {
-        if let Some((query, _)) = self.gpu {
-            unsafe { PdhCloseQuery(query) };
-        }
     }
 }
 
@@ -211,51 +203,67 @@ fn net_totals() -> (u64, u64, String) {
 }
 
 /// A counter for every 3D engine of every graphics adapter.
-pub fn gpu_counter() -> Option<(PDH_HQUERY, PDH_HCOUNTER)> {
-    unsafe {
-        let (mut query, mut counter) = (PDH_HQUERY::default(), PDH_HCOUNTER::default());
-        if PdhOpenQueryW(None, 0, &mut query) != 0 {
-            return None;
+pub struct GpuCounter {
+    query: PDH_HQUERY,
+    counter: PDH_HCOUNTER,
+}
+
+impl GpuCounter {
+    pub fn new() -> Option<GpuCounter> {
+        unsafe {
+            let (mut query, mut counter) = (PDH_HQUERY::default(), PDH_HCOUNTER::default());
+            if PdhOpenQueryW(None, 0, &mut query) != 0 {
+                return None;
+            }
+            let path = w!(r"\GPU Engine(*engtype_3D)\Utilization Percentage");
+            if PdhAddEnglishCounterW(query, path, 0, &mut counter) != 0 {
+                PdhCloseQuery(query);
+                return None;
+            }
+            PdhCollectQueryData(query);
+            Some(GpuCounter { query, counter })
         }
-        let path = w!(r"\GPU Engine(*engtype_3D)\Utilization Percentage");
-        if PdhAddEnglishCounterW(query, path, 0, &mut counter) != 0 {
-            PdhCloseQuery(query);
-            return None;
+    }
+
+    /// How busy the busiest 3D engine is, in percent, as Task Manager shows it, counting only the
+    /// processes in `only` if given. Each process has its own counter per engine, so they are added
+    /// up per engine first.
+    pub fn busy(&self, only: Option<&[u32]>) -> f64 {
+        let (query, counter) = (self.query, self.counter);
+        unsafe {
+            if PdhCollectQueryData(query) != 0 {
+                return 0.0;
+            }
+            let (mut size, mut count) = (0u32, 0u32);
+            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
+            let mut items = vec![
+                PDH_FMT_COUNTERVALUE_ITEM_W::default();
+                (size as usize).div_ceil(size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>())
+            ];
+            if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items.as_mut_ptr()))
+                != 0
+            {
+                return 0.0;
+            }
+            let mut engines = std::collections::HashMap::<String, f64>::new();
+            for item in &items[..count as usize] {
+                // "pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D": the engine is everything from "luid".
+                let name = item.szName.to_string().unwrap_or_default();
+                let pid = name.strip_prefix("pid_").and_then(|n| n.split('_').next()?.parse::<u32>().ok());
+                if only.is_some_and(|only| !pid.is_some_and(|p| only.contains(&p))) {
+                    continue;
+                }
+                let engine = name.find("luid").map_or(name.as_str(), |i| &name[i..]).to_string();
+                *engines.entry(engine).or_default() += item.FmtValue.Anonymous.doubleValue;
+            }
+            engines.into_values().fold(0.0, f64::max).clamp(0.0, 100.0)
         }
-        PdhCollectQueryData(query);
-        Some((query, counter))
     }
 }
 
-/// How busy the busiest 3D engine is, in percent, as Task Manager shows it, counting only the
-/// processes in `only` if given. Each process has its own counter per engine, so they are added
-/// up per engine first.
-pub fn gpu_busy(query: PDH_HQUERY, counter: PDH_HCOUNTER, only: Option<&[u32]>) -> f64 {
-    unsafe {
-        if PdhCollectQueryData(query) != 0 {
-            return 0.0;
-        }
-        let (mut size, mut count) = (0u32, 0u32);
-        PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None);
-        let mut items = vec![
-            PDH_FMT_COUNTERVALUE_ITEM_W::default();
-            (size as usize).div_ceil(size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>())
-        ];
-        if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(items.as_mut_ptr())) != 0 {
-            return 0.0;
-        }
-        let mut engines = std::collections::HashMap::<String, f64>::new();
-        for item in &items[..count as usize] {
-            // "pid_1234_luid_0x0_0x1_phys_0_eng_0_engtype_3D": the engine is everything from "luid".
-            let name = item.szName.to_string().unwrap_or_default();
-            let pid = name.strip_prefix("pid_").and_then(|n| n.split('_').next()?.parse::<u32>().ok());
-            if only.is_some_and(|only| !pid.is_some_and(|p| only.contains(&p))) {
-                continue;
-            }
-            let engine = name.find("luid").map_or(name.as_str(), |i| &name[i..]).to_string();
-            *engines.entry(engine).or_default() += item.FmtValue.Anonymous.doubleValue;
-        }
-        engines.into_values().fold(0.0, f64::max).clamp(0.0, 100.0)
+impl Drop for GpuCounter {
+    fn drop(&mut self) {
+        unsafe { PdhCloseQuery(self.query) };
     }
 }
 

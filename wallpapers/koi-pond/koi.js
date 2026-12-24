@@ -32,18 +32,31 @@
   // ---------- Canvases ----------
   const canvas = document.getElementById('pond');
   const ctx = canvas.getContext('2d', { alpha: false });
-  const bed = document.createElement('canvas'); // the pond floor, drawn once per size
   const shade = document.createElement('canvas'); // shadows at 1/6 size: scaling them up softens them
   const sctx = shade.getContext('2d');
+  const soft = document.createElement('canvas'); // the softened shadows, at half size
+  const fctx = soft.getContext('2d');
   const SHADE = 1 / 6;
   let W = 0, H = 0, DPR = 1, base = 0; // size in CSS pixels; base is the shorter side
-  let caustic = null, surface = null, scaleTile = null;
+  let bed = null, caustic = null, surface = null, scaleTile = null;
   let stale = true; // the pictures drawn ahead of time need drawing again
 
+  // A picture of w by h pixels, drawn once by `draw`. The page draws it itself and then hands it to
+  // the graphics card: every other wallpaper and the control panel would have to wait while the
+  // graphics card drew it.
+  function picture(w, h, draw) {
+    const own = document.createElement('canvas'), cv = document.createElement('canvas');
+    own.width = cv.width = Math.ceil(w); own.height = cv.height = Math.ceil(h);
+    const c = own.getContext('2d', { willReadFrequently: true });
+    draw(c);
+    cv.getContext('2d').drawImage(own, 0, 0);
+    own.width = 0; // gives its memory back at once
+    return cv;
+  }
+
   // ---------- Pond floor ----------
-  function drawBed() {
-    bed.width = W; bed.height = H;
-    const b = bed.getContext('2d'), r = seeded(7);
+  function drawBed(b) {
+    const r = seeded(7);
     const g = b.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, '#a2c6ae'); g.addColorStop(0.5, '#739e8d'); g.addColorStop(1, '#315f62');
     b.fillStyle = g; b.fillRect(0, 0, W, H);
@@ -216,8 +229,7 @@
 
     // The koi's picture, for its current length.
     dress() {
-      const len = (this.len = this.size * base), w = len * 0.135, sp = len / NSEG, v = this.v;
-      const hw = k => w * PROFILE[k], nose = hw(0) * 1.25, tail = len * 0.3;
+      const len = (this.len = this.size * base), w = len * 0.135, sp = len / NSEG, nose = w * PROFILE[0] * 1.25, tail = len * 0.3;
       // The pictures side by side, in CSS pixels: where each starts, its size, and its origin from
       // its left edge (the head joint for the body, the base for the tail and fins). Each is drawn
       // at the size it is shown, since scaling a picture down costs the graphics card far more.
@@ -231,10 +243,12 @@
       const body = place(nose + (NSEG - 1) * sp, w * 2.2, nose), tl = place(tail, tail * 1.1, 0);
       const fins = FINS.map(([, , , long, wide]) => place(len * long, len * wide * 2, 0));
       const row = Math.max(...pics.map(p => p.h));
-      const atlas = document.createElement('canvas');
-      atlas.width = Math.ceil(pics[pics.length - 1].end * DPR);
-      atlas.height = Math.ceil(row * 2 * DPR);
-      const c = atlas.getContext('2d');
+      this.sheet = { body, tl, fins, row, nose, sp };
+      this.atlas = picture(pics[pics.length - 1].end * DPR, row * 2 * DPR, c => this.paint(c));
+    }
+
+    paint(c) {
+      const { len, v } = this, { body, tl, fins, row, nose, sp } = this.sheet, w = len * 0.135, hw = k => w * PROFILE[k], tail = len * 0.3;
 
       // body outline, nose at x = -nose, joints at x = k * sp
       const outline = new Path2D();
@@ -348,8 +362,6 @@
         c.fillStyle = '#0b0b0d'; c.beginPath(); c.arc(x, y, er * 0.65, 0, TAU); c.fill();
         c.fillStyle = 'rgba(255,255,255,0.8)'; c.beginPath(); c.arc(x - er * 0.25, y - er * 0.25, er * 0.22, 0, TAU); c.fill();
       }
-      this.atlas = atlas;
-      this.sheet = { body, tl, fins, row, nose, sp };
     }
 
     swim(f, now) {
@@ -465,19 +477,21 @@
     };
   }
 
-  // The pad's top, drawn ahead of time into its own small canvas.
+  // The pad's outline, and its top, drawn ahead of time.
   function drawPad(p) {
-    const r = (p.r = p.size * base), rnd = seeded(p.seed), px = Math.ceil((r + 6) * 2 * DPR);
+    const r = (p.r = p.size * base), rnd = seeded(p.seed), px = (r + 6) * 2 * DPR;
     const shape = (p.shape = new Path2D());
     shape.moveTo(0, 0); for (let n = 0; n <= 160; n++) {
       const a = p.notch / 2 + n * (TAU - p.notch) / 160;
       const edge = r * (1 + .032 * Math.sin(7 * a) + .017 * Math.cos(15 * a) + rnd() * .018);
       shape.lineTo(Math.cos(a) * edge, Math.sin(a) * edge);
     } shape.closePath();
-    const cv = (p.sprite = document.createElement('canvas'));
-    cv.width = cv.height = px;
-    const c = cv.getContext('2d');
-    c.setTransform(DPR, 0, 0, DPR, px / 2, px / 2);
+    p.sprite = picture(px, px, c => drawPadTop(c, p, r, rnd));
+  }
+
+  function drawPadTop(c, p, r, rnd) {
+    const shape = p.shape;
+    c.setTransform(DPR, 0, 0, DPR, c.canvas.width / 2, c.canvas.height / 2);
     const g = c.createRadialGradient(-r * 0.2, -r * 0.2, r * 0.1, 0, 0, r);
     g.addColorStop(0, `hsl(${p.hue},45%,38%)`); g.addColorStop(1, `hsl(${p.hue},48%,24%)`);
     c.fillStyle = g; c.fill(shape);
@@ -604,8 +618,10 @@
   // Pictures drawn ahead of time. The browser may drop canvas memory while the wallpaper is
   // hidden or the graphics driver resets, so they are drawn again then.
   function drawSprites() {
-    drawBed();
+    bed = picture(W, H, drawBed);
     shade.width = Math.ceil(W * SHADE); shade.height = Math.ceil(H * SHADE);
+    soft.width = Math.ceil(canvas.width / 2); soft.height = Math.ceil(canvas.height / 2);
+    fctx.globalCompositeOperation = 'copy'; fctx.imageSmoothingQuality = 'high';
     caustic = causticPattern();
     for (const p of pads) drawPad(p);
     scaleTile = drawScaleTile();
@@ -666,9 +682,10 @@
       }
     }
     sctx.globalAlpha = 1;
-    // smoothed well, as it is scaled up six times; nothing else is scaled down, which would cost far more
-    c.globalAlpha = 0.45; c.imageSmoothingQuality = 'high'; c.drawImage(shade, 0, 0, W, H);
-    c.globalAlpha = 1; c.imageSmoothingQuality = 'low';
+    // Smoothed well only up to half size: that costs a quarter as much and looks the same. Nothing
+    // is scaled down, which would cost far more.
+    fctx.drawImage(shade, 0, 0, soft.width, soft.height);
+    c.globalAlpha = 0.45; c.drawImage(soft, 0, 0, W, H); c.globalAlpha = 1;
 
     for (const k of fish) k.draw(c, false);
     c.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -761,7 +778,7 @@
 
   // ---------- Messages ----------
   const note = document.getElementById('note');
-  let noteTimer = 0, notePad = null;
+  let noteTimer = 0, notePad = null, noteW = 0, noteH = 0;
   function flip(pad) {
     const quotes = Array.isArray(window.KOI_QUOTES) ? window.KOI_QUOTES : [];
     const facts = Array.isArray(window.KOI_FACTS) ? window.KOI_FACTS : [];
@@ -778,6 +795,7 @@
       by.textContent = '— ' + item.by;
       note.append(by);
     }
+    noteW = note.offsetWidth; noteH = note.offsetHeight;
     place(pad);
     note.classList.add('show');
     // The pad stays over for about as long as the message takes to read, then flips back.
@@ -788,9 +806,9 @@
   // The message sits beside its pad, on its right or, where that has no room, on its left, and
   // follows the pad as it drifts.
   function place(pad) {
-    const right = pad.x + pad.r + 12, wide = note.offsetWidth;
-    note.style.left = clamp(right + wide + 16 > W ? pad.x - pad.r - 12 - wide : right, 16, W - wide - 16) + 'px';
-    note.style.top = clamp(pad.y - 40, 16, H - note.offsetHeight - 16) + 'px';
+    const right = pad.x + pad.r + 12;
+    note.style.left = clamp(right + noteW + 16 > W ? pad.x - pad.r - 12 - noteW : right, 16, W - noteW - 16) + 'px';
+    note.style.top = clamp(pad.y - 40, 16, H - noteH - 16) + 'px';
   }
 
   // The message fades and its pad turns back over.

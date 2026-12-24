@@ -9,6 +9,7 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::{KSDATAFORMAT_SUBTYPE_PCM, WAVE_FORMAT_EXTENSIBLE};
 use windows::Win32::Media::Multimedia::{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, WAVE_FORMAT_IEEE_FLOAT};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::core::Interface;
 
 pub const BANDS: usize = 128;
 /// Samples per analysis: about 43 ms at 48 kHz, fine enough to tell the low notes apart.
@@ -27,9 +28,14 @@ pub fn set_volume(level: f32) {
 }
 
 fn endpoint() -> Option<IAudioEndpointVolume> {
+    default_output().ok()
+}
+
+/// An interface of the default playback device, such as its volume or its audio client.
+fn default_output<T: Interface>() -> windows::core::Result<T> {
     unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        devices.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.Activate(CLSCTX_ALL, None).ok()
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)
     }
 }
 
@@ -108,9 +114,7 @@ pub struct Capture {
 impl Capture {
     pub fn new() -> windows::core::Result<Capture> {
         unsafe {
-            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let client: IAudioClient =
-                devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
+            let client: IAudioClient = default_output()?;
             let format = client.GetMixFormat()?;
             let f = *format;
             let started = match Sample::of(format) {

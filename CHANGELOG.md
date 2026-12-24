@@ -4,6 +4,38 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-24
+
+### Added
+
+- The control panel shows a working model of your displays, to scale and where they stand. The clock, calendar, desktop icons, brightness and pause show on it as they do on your desktop, and the panel takes its light and color from the wallpapers playing on it.
+- Drag a wallpaper onto a display in the model to play it there.
+- A dot below the frame rate moves at the rate you choose, so you can see the difference before you keep it.
+
+### Security
+
+- A website wallpaper loads only once you allow its address, including one added with an earlier version, and a changed address asks again. After **Don't allow**, choose the website again to be asked again.
+- gitwall refuses website wallpapers at addresses for this PC or the local network.
+
+### Changed
+
+- The control panel is new: wider, with its own title bar, and with settings under **Wallpaper**, **Desktop**, **Power** and **App**.
+- Controls, messages, the tray menu and the guided tour have clearer names and words. For example, **Add files** is now **Add wallpaper**, **Change wallpaper** is **Rotate wallpapers**, and **Hold to delete** is **Hold to uninstall**.
+- **Quit gitwall** takes one click instead of a hold. Uninstalling still takes a hold.
+- The app icon is new: a display lighting up a dark wall.
+- Problems with a wallpaper show inside the panel instead of in a message box.
+- The question about live data names each kind the way the panel's switches do.
+- The control panel and the built-in wallpapers ask less of the graphics card, so the panel is smoother beside them.
+- Inside the Machine is drawn with WebGL 2, in less than half the processor time and with less memory. Where no graphics card can do that, it shows a still picture.
+
+### Fixed
+
+- Choosing a display in the panel no longer turns the other displays off, so each display can have a wallpaper of its own.
+- Choosing a built-in wallpaper for the first time no longer freezes the panel for up to half a second.
+- The mouse no longer waits for gitwall while gitwall is busy, such as while it copies a large video you add.
+- Dragging the brightness slider saves the settings once, when it stops, instead of at every step.
+- Vinyl draws its record again after the graphics driver restarts.
+
 ## [0.1.3] - 2026-12-21
 
 ### Changed

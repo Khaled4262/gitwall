@@ -10,7 +10,7 @@ const S = { rpm: 0, caption: true, tint: true, wood: 0 };
 const RPM = [100 / 3, 45];
 const WOODS = [['#6b4026', '#3e2414'], ['#2a2420', '#14110f'], ['#c9b59a', '#8d7a62']]; // walnut, ebony, oak
 
-const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d', { alpha: false });
 const TAU = Math.PI * 2;
 let W = 0, H = 0, DPR = 1;
 
@@ -27,9 +27,9 @@ let song = null;          // { title, artist, album, art: Image|null, playing }
 let tint = [120, 80, 50]; // average colour of the cover, for the room light
 const record = document.createElement('canvas'); // the record with its label, redrawn per song
 const back = document.createElement('canvas');   // room, turntable and caption: redrawn only when they change
+const deck = document.createElement('canvas');   // the turntable's wood and platter, slow to draw
 const sheen = document.createElement('canvas');  // the light on the vinyl, which stays put
 let backDirty = true, deckDirty = true;
-const deck = document.createElement('canvas');
 
 window.livelyCurrentTrack = json => {
   const d = typeof json === 'string' ? JSON.parse(json) : json;
@@ -40,11 +40,10 @@ window.livelyCurrentTrack = json => {
   if (!same) song = { title: d.Title, artist, album, art: null };
   song.playing = d.IsPlaying !== false;
   const next = song;
-  if (!song.art && !song.loading && d.Thumbnail) {
-    next.loading = true;
+  if (!song.art && d.Thumbnail && d.Thumbnail !== song.cover) {
+    next.cover = d.Thumbnail;
     const img = new Image();
     img.onload = () => { if (song === next) { next.art = img; tint = averageColour(img); drawRecord(); wake(); } };
-    img.onerror = () => { next.loading = false; };
     img.src = 'data:image/png;base64,' + d.Thumbnail;
   }
   if (!same) { progress = 0; drawRecord(); }
@@ -53,7 +52,7 @@ window.livelyCurrentTrack = json => {
 
 function averageColour(img) {
   const c = document.createElement('canvas'); c.width = c.height = 8;
-  const g = c.getContext('2d'); g.drawImage(img, 0, 0, 8, 8);
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 8, 8);
   const px = g.getImageData(0, 0, 8, 8).data; let r = 0, gr = 0, b = 0;
   for (let i = 0; i < px.length; i += 4) { r += px[i]; gr += px[i + 1]; b += px[i + 2]; }
   return [r / 64, gr / 64, b / 64].map(Math.round);
@@ -83,12 +82,20 @@ function armAngle(dist) {
 }
 
 // ---------- Drawing ----------
-function drawRecord() {
-  const size = Math.ceil(R * 2 * DPR);
-  if (!size) return;
-  record.width = record.height = size;
-  const c = record.getContext('2d');
-  c.setTransform(DPR, 0, 0, DPR, R * DPR, R * DPR);
+// Draw a picture of w by h into `canvas`, once. The page draws it itself and then hands it to the
+// graphics card: every other wallpaper and the control panel would have to wait while the graphics
+// card drew it.
+function prepare(canvas, w, h, draw) {
+  const own = document.createElement('canvas'), c = own.getContext('2d', { willReadFrequently: true });
+  own.width = canvas.width = Math.ceil(w * DPR); own.height = canvas.height = Math.ceil(h * DPR);
+  c.scale(DPR, DPR); draw(c);
+  if (own.width) canvas.getContext('2d').drawImage(own, 0, 0);
+  own.width = 0; // its memory would stay taken for as long as the page stands still
+}
+
+function drawRecord() { prepare(record, R * 2, R * 2, drawDisc); }
+function drawDisc(c) {
+  c.translate(R, R);
   // Grooves vary in pitch and reflectivity between cuts.
   c.fillStyle = '#0c0c0d'; c.beginPath(); c.arc(0, 0, R, 0, TAU); c.fill();
   for (let r = R * 0.36; r < R * 0.97; r += 1.15 + .21 * Math.sin(r * 2.7)) {
@@ -216,7 +223,10 @@ function drawPlinth(c) {
     c.fillStyle = '#ffffffab'; c.fillRect(R * 1.009, R * .008, R * .022, .7);
   }
   c.restore();
-  // speed knob and power light
+}
+
+// The speed knob, the power light and the volume knob.
+function drawControls(c) {
   const kx = plinth.x + plinth.h * 0.1, ky = plinth.y + plinth.h * 0.9;
   dial(c, kx, ky, R * .07);
   c.fillStyle = song && song.playing ? '#ff4d3a' : '#5a1d18';
@@ -318,22 +328,17 @@ function drawBack() {
   bg.addColorStop(1, `rgb(${glow.map(v => Math.round(v * 0.12)).join(',')})`);
   c.fillStyle = bg; c.fillRect(0, 0, W, H);
   if (deckDirty) {
-    deck.width = Math.ceil((plinth.w + 96) * DPR);
-    deck.height = Math.ceil((plinth.h + 96) * DPR);
-    const wood = deck.getContext('2d');
-    wood.setTransform(DPR, 0, 0, DPR, (40 - plinth.x) * DPR, (40 - plinth.y) * DPR);
-    drawPlinth(wood);
+    prepare(deck, plinth.w + 96, plinth.h + 96, c => { c.translate(40 - plinth.x, 40 - plinth.y); drawPlinth(c); });
     deckDirty = false;
   }
   c.drawImage(deck, plinth.x - 40, plinth.y - 40, deck.width / DPR, deck.height / DPR);
+  drawControls(c);
   drawCaption(c);
 }
 
 // Light on the vinyl stays put while the record turns, which is what makes it look like spinning.
-function drawSheen() {
-  sheen.width = sheen.height = Math.ceil(R * 2 * DPR);
-  const c = sheen.getContext('2d');
-  c.setTransform(DPR, 0, 0, DPR, R * DPR, R * DPR);
+function drawSheen(c) {
+  c.translate(R, R);
   const g = c.createConicGradient(-0.6, 0, 0);
   g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.08, 'rgba(255,255,255,.13)');
   g.addColorStop(0.16, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0)');
@@ -352,7 +357,7 @@ function drawSheen() {
 // Spinning, the arm and the light all ease, and drawing stops once everything is still.
 let spin = 0, speed = 0, armT = 0, progress = 0, last = 0, awake = false;
 const glow = [...tint];
-function wake() { backDirty = deckDirty = true; if (!awake) { awake = true; last = performance.now(); requestAnimationFrame(frame); } }
+function wake() { backDirty = true; if (!awake) { awake = true; last = performance.now(); requestAnimationFrame(frame); } }
 
 function frame(now) {
   if (window.innerWidth !== W || window.innerHeight !== H) resize();
@@ -389,17 +394,17 @@ function resize() {
   W = window.innerWidth; H = window.innerHeight;
   DPR = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(W, H, 1));
   canvas.width = Math.ceil(W * DPR); canvas.height = Math.ceil(H * DPR);
-  layout(); drawRecord(); drawSheen(); backDirty = deckDirty = true;
+  layout(); drawRecord(); prepare(sheen, R * 2, R * 2, drawSheen); backDirty = deckDirty = true;
 }
 
 window.livelyPropertyListener = (name, val) => {
   switch (name) {
     case 'rpm': S.rpm = +val; break;
-    case 'caption': S.caption = !!val; layout(); drawRecord(); drawSheen(); break;
+    case 'caption': S.caption = !!val; layout(); drawRecord(); prepare(sheen, R * 2, R * 2, drawSheen); break;
     case 'tint': S.tint = !!val; break;
     case 'wood': S.wood = +val; break;
   }
-  wake();
+  deckDirty = true; wake();
 };
 
 // Dragging the knob up raises the volume; a full sweep takes about a third of the screen's height.
@@ -416,8 +421,10 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mouseup', () => { grab = null; });
 
-// While paused, Windows may free the canvas memory. Redraw on return.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { W = 0; wake(); } });
+// The pictures are gone once the graphics driver restarts, and Windows may free them while paused.
+const redraw = () => { W = 0; wake(); };
+for (const c of [canvas, record, back, deck, sheen]) c.addEventListener('contextrestored', redraw);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) redraw(); });
 window.addEventListener('resize', wake);
 resize();
 wake();

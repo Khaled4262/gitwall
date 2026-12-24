@@ -1,5 +1,6 @@
 //! Application state: one wallpaper per monitor, the control panel and the settings that tie them together.
 use crate::audio;
+use crate::browser::{BROWSER, OFFLINE, environment, guarded, lock, map_hosts, offline_profile};
 use crate::clock::Cards;
 use crate::config::Config;
 use crate::consent::{self, Grant};
@@ -19,14 +20,10 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
-use tao::platform::windows::IconExtWindows;
-use tao::window::{Icon, Window, WindowBuilder, WindowId};
+use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+use tao::window::{Icon, Theme, Window, WindowBuilder, WindowId};
 use tray_icon::menu::{CheckMenuItem, MenuId};
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
-use wry::{
-    DragDropEvent, MemoryUsageLevel, PermissionResponse, WebView, WebViewBuilder, WebViewBuilderExtWindows,
-    WebViewExtWindows,
-};
+use wry::{DragDropEvent, MemoryUsageLevel, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// How long a shader or scene stays hidden before it frees the graphics card's memory.
@@ -50,110 +47,17 @@ pub enum Event {
         id: String,
         files: String,
         allowed: Feeds,
+        /// For a website: whether it may load at all.
+        internet: bool,
     },
 }
 
 pub type Target = EventLoopWindowTarget<Event>;
 
-/// Serve each folder at `https://<host>/`. Other origins may show these files but not read them,
-/// so a page from the web can't copy them.
-fn map_hosts(view: &WebView, hosts: &[(&str, &Path)]) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    use windows::core::{HSTRING, Interface};
-    let access = COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS;
-    if let Ok(view) = view.webview().cast::<ICoreWebView2_3>() {
-        for (host, folder) in hosts {
-            let _ = unsafe {
-                view.SetVirtualHostNameToFolderMapping(
-                    &HSTRING::from(*host),
-                    &HSTRING::from(folder.as_os_str()),
-                    access,
-                )
-            };
-        }
-    }
-}
-
 /// Whether a message came from the control panel's own page, and not from anything it was made to
 /// show instead.
 fn from_panel(uri: &str) -> bool {
     uri == PANEL
-}
-
-/// Browser flags for every page, as wry sets them: no mini menu or SmartScreen, sound without a click.
-const BROWSER: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
-/// Browser flags added for pages that may not use the internet: every request goes to a proxy that
-/// isn't there, requests to this PC's own servers too.
-const OFFLINE: &str = "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>";
-
-/// The browser profile for pages that may not use the internet, in `folder`. WebRTC sends straight
-/// past the proxy, and WebView2 ignores the browser flag that would stop it, so the profile's own
-/// setting keeps WebRTC to the proxy.
-fn offline_profile(folder: PathBuf) -> PathBuf {
-    let prefs = folder.join("EBWebView").join("Default");
-    let _ = std::fs::create_dir_all(&prefs);
-    let _ = std::fs::write(prefs.join("Preferences"), r#"{"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}"#);
-    folder
-}
-
-/// A WebView2 environment for the browser profile in `folder`, started with the browser flags
-/// `args`, as wry would make it except that WebView2 keeps its crash dumps in the profile, which
-/// gitwall empties at every start, instead of sending them to Microsoft: a dump holds what the page
-/// had in memory.
-fn environment(folder: &Path, args: &str) -> Option<ICoreWebView2Environment> {
-    use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    use windows::Win32::Globalization::*;
-    use windows::core::{HSTRING, PCWSTR};
-    let options = webview2_com::CoreWebView2EnvironmentOptions::default();
-    let mut language = [0; MAX_LOCALE_NAME as usize];
-    let length =
-        unsafe { LCIDToLocaleName(GetUserDefaultUILanguage() as u32, Some(&mut language), LOCALE_ALLOW_NEUTRAL_NAMES) };
-    unsafe {
-        options.set_additional_browser_arguments(args.into());
-        options.set_language(String::from_utf16_lossy(&language[..(length as usize).saturating_sub(1)]));
-        options.set_is_custom_crash_reporting_enabled(true);
-    }
-    let (tx, rx) = std::sync::mpsc::channel();
-    let created = webview2_com::CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |result, env| {
-        let _ = tx.send(result.ok().and(env));
-        Ok(())
-    }));
-    let folder = HSTRING::from(folder.as_os_str());
-    let options = ICoreWebView2EnvironmentOptions::from(options);
-    unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &folder, &options, &created) }.ok()?;
-    webview2_com::wait_with_pump(rx).ok().flatten()
-}
-
-/// A page in `environment` that may not download files, use the camera, microphone, location or
-/// any other device, or fill in forms with what it saw before.
-fn guarded(environment: ICoreWebView2Environment) -> WebViewBuilder<'static> {
-    WebViewBuilder::new()
-        .with_environment(environment)
-        .with_permission_handler(|_| PermissionResponse::Deny)
-        .with_download_started_handler(|_, _| false)
-        .with_general_autofill_enabled(false)
-}
-
-/// What `guarded` can't set before the page exists: links to other apps (`mailto:`, `ms-settings:`
-/// and the like) open nothing, and SmartScreen checks no address with Microsoft, as wry's browser
-/// flags also make sure.
-fn lock(view: &WebView) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::*;
-    use windows::core::Interface;
-    if let Ok(settings) = unsafe { view.webview().Settings() }.and_then(|s| s.cast::<ICoreWebView2Settings8>()) {
-        let _ = unsafe { settings.SetIsReputationCheckingRequired(false) };
-    }
-    let handler = webview2_com::LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| {
-        if let Some(args) = args {
-            unsafe { args.SetCancel(true)? };
-        }
-        Ok(())
-    }));
-    let mut token = 0;
-    if let Ok(view) = view.webview().cast::<ICoreWebView2_18>() {
-        let _ = unsafe { view.add_LaunchingExternalUriScheme(&handler, &mut token) };
-    }
 }
 
 /// Where a wallpaper's page may go: a website anywhere on https, any other page only around its own
@@ -532,6 +436,10 @@ impl App {
     }
 
     fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Option<WebView> {
+        // A website loads only once the user said yes to its address.
+        if w.kind == Kind::Url && !online {
+            return None;
+        }
         let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &page_settings(&self.cfg).to_string());
         let settings = js_text(&Value::Object(self.cfg.values(w)));
         let track = if w.feeds.music {
@@ -834,23 +742,28 @@ impl App {
             }
             return;
         }
-        let (w, h) = (400.0, 660.0);
+        // The page draws its own title bar, so that the light of the wallpapers reaches the edges.
+        let (mut w, mut h) = (960.0, 640.0);
         let mut builder = WindowBuilder::new()
             .with_title("gitwall")
             .with_resizable(false)
-            .with_inner_size(LogicalSize::new(w, h))
+            .with_maximizable(false)
+            .with_decorations(false)
+            .with_undecorated_shadow(true)
             .with_window_icon(Icon::from_resource(1, None).ok());
         if let Some(m) = target.primary_monitor() {
             let (sf, pos, size) = (m.scale_factor(), m.position(), m.size());
+            (w, h) = (f64::min(w, size.width as f64 / sf - 48.0), f64::min(h, size.height as f64 / sf - 90.0));
             let x = pos.x as f64 + size.width as f64 - (w + 24.0) * sf;
-            let y = (pos.y as f64 + size.height as f64 - (h + 90.0) * sf).max(pos.y as f64);
+            let y = pos.y as f64 + size.height as f64 - (h + 72.0) * sf;
             builder = builder.with_position(PhysicalPosition::new(x, y));
         }
-        let Ok(window) = builder.build(target) else { return };
+        let Ok(window) = builder.with_inner_size(LogicalSize::new(w, h)).build(target) else { return };
+        let dark = self.cfg.theme == "dark" || (self.cfg.theme == "auto" && window.theme() == Theme::Dark);
         let Some(builder) = self.builder(false) else { return };
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
         let view = builder
-            .with_background_color((30, 31, 36, 255))
+            .with_background_color(if dark { (11, 12, 14, 255) } else { (230, 232, 235, 255) })
             .with_navigation_handler(|url| url == PANEL)
             // A file dropped on the panel is added to the library, instead of being opened in its place.
             .with_drag_drop_handler(move |e| {
@@ -873,13 +786,11 @@ impl App {
         }
     }
 
-    /// A message box in front of the panel, if it is open.
+    /// Say in the panel what went wrong with something done there.
     fn tell(&self, text: &str) {
-        let mut dialog = rfd::MessageDialog::new().set_title("gitwall").set_description(text);
-        if let Some((w, _)) = &self.panel {
-            dialog = dialog.set_parent(w);
+        if let Some((_, panel)) = &self.panel {
+            let _ = panel.evaluate_script(&format!("notify({})", json!(text)));
         }
-        dialog.show();
     }
 
     /// Send the current state to the control panel.
@@ -889,7 +800,13 @@ impl App {
             .screens
             .iter()
             .enumerate()
-            .map(|(i, s)| json!({ "name": s.monitor.name, "label": format!("Display {}", i + 1), "wallpaper": s.wallpaper }))
+            .map(|(i, s)| {
+                let r = s.monitor.rect;
+                json!({
+                    "name": s.monitor.name, "label": format!("Display {}", i + 1), "wallpaper": s.wallpaper,
+                    "x": r.x, "y": r.y, "w": r.w, "h": r.h, "primary": s.monitor.primary,
+                })
+            })
             .collect();
         let values: Map<String, Value> =
             self.lib.iter().map(|w| (w.id.clone(), Value::Object(self.cfg.values(w)))).collect();
@@ -937,32 +854,44 @@ impl App {
         if !self.asking.insert(w.id.clone()) {
             return;
         }
-        let text = format!(
-            "The wallpaper \"{}\" asks to see:\n\n{}\n\nAllow it? You can change this later under Wallpaper \
-             permissions in the gitwall panel.",
-            w.title,
-            consent::describe(w.feeds)
-        );
+        // A title is the wallpaper author's: keep it to one short line.
+        let title: String = w.title.chars().filter(|c| !c.is_control()).take(60).collect();
+        let site = w.kind == Kind::Url;
+        let text = if site {
+            format!(
+                "The wallpaper \"{title}\" is a website:\n\n{}\n\nIt uses the internet, sees your IP address, \
+                 and its owner can change what it shows at any time.",
+                w.url.chars().take(200).collect::<String>()
+            )
+        } else {
+            format!(
+                "\"{title}\" asks for:\n\n{}\n\nYou can change this later in gitwall, under Wallpaper > Permissions.",
+                consent::describe(w.feeds)
+            )
+        };
         let (proxy, id, asks) = (self.proxy.clone(), w.id.clone(), w.feeds);
         std::thread::spawn(move || {
-            let allowed = if consent::ask(&text) { asks } else { Feeds::default() };
-            let _ = proxy.send_event(Event::Decided { id, files, allowed });
+            let question =
+                if site { "Show this website as your wallpaper?" } else { "Allow this wallpaper to use live data?" };
+            let yes = consent::ask(question, &text);
+            let allowed = if yes && !site { asks } else { Feeds::default() };
+            let _ = proxy.send_event(Event::Decided { id, files, allowed, internet: yes && site });
         });
     }
 
     /// Keep the user's answer to `ask`. A wallpaper waits for it without live data, so it starts
     /// over only to get some.
-    pub fn decided(&mut self, id: String, files: String, allowed: Feeds) {
+    pub fn decided(&mut self, id: String, files: String, allowed: Feeds, website: bool) {
         self.asking.remove(&id);
         if !self.lib.iter().any(|w| w.id == id && w.fingerprint() == files) {
             self.restart(&id);
             self.push_state();
             return;
         }
-        let internet = self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
+        let internet = website || self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
         self.cfg.grants.insert(id.clone(), Grant { files, allowed, internet });
         self.cfg.save();
-        if allowed != Feeds::default() {
+        if allowed != Feeds::default() || website {
             self.restart(&id);
         }
         self.push_state();
@@ -976,7 +905,9 @@ impl App {
         let files = w.fingerprint();
         if files.is_empty() || self.screens.iter().any(|s| s.wallpaper == id && s.files != files) {
             self.restart(id);
-            self.tell("The wallpaper changed or its files couldn't be verified. Check its permissions again.");
+            self.tell(
+                "This wallpaper's files changed or couldn't be read, so its permissions are off. Check them again.",
+            );
             return;
         }
         let grant = self.cfg.grants.get(id);
@@ -1006,11 +937,12 @@ impl App {
     pub fn handle_ipc(&mut self, msg: &str) {
         let m: Value = serde_json::from_str(msg).unwrap_or_default();
         let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+        let once = m["once"].as_bool().unwrap_or(false);
         match m["cmd"].as_str().unwrap_or_default() {
             "ready" => self.rescan(),
             "set" => self.set_wallpaper(&text("display"), &text("id"), false),
             "show" => self.set_wallpaper(&text("display"), &text("id"), true),
-            "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], m["once"].as_bool().unwrap_or(false)),
+            "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], once),
             "reset" => {
                 let id = text("id");
                 self.cfg.props.remove(&id);
@@ -1022,11 +954,18 @@ impl App {
             "folder" => {
                 let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
             }
-            "opt" => return self.set_option(&text("key"), &m["value"]),
+            "opt" => return self.set_option(&text("key"), &m["value"], once),
             "grant" => self.set_grant(&text("id"), &text("key"), m["value"].as_bool().unwrap_or(false)),
             "desktopShortcut" => {
                 let _ = system::create_shortcut(system::Place::Desktop);
             }
+            "minimize" => {
+                if let Some((w, _)) = &self.panel {
+                    w.set_minimized(true);
+                }
+                return;
+            }
+            "close" => return self.close_panel(),
             "quit" => {
                 let _ = self.proxy.send_event(Event::Signal(system::Signal::Quit));
                 return;
@@ -1050,6 +989,12 @@ impl App {
     /// Show `id` on `display` (`*` for all of them). With `only`, the other displays show nothing.
     fn set_wallpaper(&mut self, display: &str, id: &str, only: bool) {
         self.left_out.remove(id);
+        // A website has no switch in the panel: choosing it again after "Don't allow" asks again.
+        if self.lib.iter().any(|w| w.id == id && w.kind == Kind::Url)
+            && self.cfg.grants.get(id).is_some_and(|g| !g.internet)
+        {
+            self.cfg.grants.remove(id);
+        }
         assign(&mut self.cfg.displays, self.screens.iter().map(|s| s.monitor.name.as_str()), display, id, only);
         self.cfg.save();
         let problems = self.load_wallpapers();
@@ -1077,7 +1022,8 @@ impl App {
     }
 
     fn add_files(&mut self) {
-        let mut dialog = rfd::FileDialog::new().add_filter("Wallpapers", &library::importable());
+        let mut dialog =
+            rfd::FileDialog::new().set_title("Add wallpapers").add_filter("Wallpapers", &library::importable());
         if let Some((w, _)) = &self.panel {
             dialog = dialog.set_parent(w);
         }
@@ -1090,7 +1036,9 @@ impl App {
         for file in files {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
             if !file.is_file() || !library::importable().contains(&library::ext(&name).as_str()) {
-                problems.push(format!("{name} isn't a kind of file gitwall can show."));
+                problems.push(format!(
+                    "{name} can't be a wallpaper. Add a video, picture, web page, shader or Lively zip."
+                ));
             } else {
                 match library::import(file) {
                     Ok(id) => added.push(id),
@@ -1103,7 +1051,8 @@ impl App {
             problems.push(format!("Couldn't add {id}: {why}"));
         }
         for id in &added {
-            if let Some(w) = self.lib.iter().find(|w| &w.id == id && consent::asks(w)).cloned() {
+            if let Some(w) = self.lib.iter().find(|w| &w.id == id && (consent::asks(w) || w.kind == Kind::Url)).cloned()
+            {
                 let files = w.fingerprint();
                 if consent::undecided(&w, self.cfg.grants.get(id), &files) {
                     self.ask(&w, files);
@@ -1137,7 +1086,9 @@ impl App {
         (self.lib, self.skipped) = library::scan();
     }
 
-    pub fn set_option(&mut self, key: &str, value: &Value) {
+    /// Change one of gitwall's own settings. With `once`, as while its slider moves, the wallpapers
+    /// show it but it isn't saved yet.
+    pub fn set_option(&mut self, key: &str, value: &Value, once: bool) {
         let on = value.as_bool().unwrap_or(false);
         let c = &mut self.cfg;
         match key {
@@ -1176,8 +1127,11 @@ impl App {
             },
             _ => return,
         }
-        self.cfg.save();
         self.push_overlay();
+        if once {
+            return;
+        }
+        self.cfg.save();
         self.apply_pause();
         self.push_state();
     }
@@ -1290,22 +1244,6 @@ mod tests {
             r"problem: .\wallpapers\sea\sea.wgsl: no such file; %USERPROFILE%\AppData"
         );
         assert_eq!(without_user_folders(log, Path::new(""), None), log, "nothing to hide");
-    }
-
-    #[test]
-    #[ignore = "needs WebView2 and an interactive desktop; scripts/check.ps1 runs it"]
-    fn crash_dumps_stay_in_the_profile() {
-        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment11;
-        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
-        use windows::core::{Interface, PWSTR};
-        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        let profile = std::env::temp_dir().join("gitwall-test-profile");
-        let environment = environment(&profile, BROWSER).expect("WebView2 starts the profile");
-        let environment = environment.cast::<ICoreWebView2Environment11>().unwrap();
-        let mut dumps = PWSTR::null();
-        unsafe { environment.FailureReportFolderPath(&mut dumps) }.unwrap();
-        let dumps = PathBuf::from(webview2_com::take_pwstr(dumps));
-        assert!(dumps.starts_with(&profile), "{}", dumps.display());
     }
 
     #[test]

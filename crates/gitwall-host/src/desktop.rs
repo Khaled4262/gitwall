@@ -59,6 +59,27 @@ pub fn monitors() -> Vec<Monitor> {
     list
 }
 
+/// The window procedure of gitwall's own windows: Windows' defaults.
+pub unsafe extern "system" fn def_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// Describes a top-down 32-bit bitmap of `w` by `h` pixels.
+pub fn bitmap_info(w: i32, h: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 /// A plain black window that shows one wallpaper: a WebView in it, or GPU drawing on it.
 pub struct Host(pub HWND);
 
@@ -68,7 +89,7 @@ impl Host {
             let class = w!("gitwallHost");
             let hinstance = GetModuleHandleW(None).unwrap_or_default().into();
             let wc = WNDCLASSW {
-                lpfnWndProc: Some(host_proc),
+                lpfnWndProc: Some(def_proc),
                 hInstance: hinstance,
                 lpszClassName: class,
                 hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0),
@@ -126,10 +147,6 @@ impl Host {
     pub fn dpi(&self) -> u32 {
         unsafe { GetDpiForWindow(self.0) }
     }
-}
-
-unsafe extern "system" fn host_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
 impl HasWindowHandle for Host {

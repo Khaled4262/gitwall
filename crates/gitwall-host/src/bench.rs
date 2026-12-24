@@ -1,12 +1,11 @@
 //! `gitwall --bench [seconds]`: shows each built-in wallpaper in turn on every monitor, measures
 //! what gitwall and its WebView2 processes use, writes the results to `gitwall-bench.txt` and
 //! quits. Settings are left as they were. Run it before a release, on mains power.
-use crate::feeds::{gpu_busy, gpu_counter};
+use crate::feeds::GpuCounter;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, FILETIME};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
-use windows::Win32::System::Performance::{PDH_HCOUNTER, PDH_HQUERY};
 use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
@@ -31,7 +30,7 @@ type Measuring = (Instant, u64, Vec<f64>);
 pub struct Bench {
     queue: VecDeque<String>,
     length: Duration,
-    gpu: Option<(PDH_HQUERY, PDH_HCOUNTER)>,
+    gpu: Option<GpuCounter>,
     /// The wallpaper showing, since when, and once it has settled, its measuring.
     current: Option<(String, Instant, Option<Measuring>)>,
     report: String,
@@ -48,7 +47,7 @@ impl Bench {
         Bench {
             queue: wallpapers.into(),
             length: Duration::from_secs(seconds),
-            gpu: gpu_counter(),
+            gpu: GpuCounter::new(),
             current: None,
             report,
         }
@@ -68,7 +67,7 @@ impl Bench {
         if shown.elapsed() < SETTLE {
             return Step::Wait;
         }
-        let gpu = || self.gpu.map_or(0.0, |(q, c)| gpu_busy(q, c, Some(&family())));
+        let gpu = || self.gpu.as_ref().map_or(0.0, |g| g.busy(Some(&family())));
         let Some((from, cpu, readings)) = measuring else {
             gpu(); // starts the graphics card's measuring period
             *measuring = Some((Instant::now(), cpu_time(), Vec::new()));
