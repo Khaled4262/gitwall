@@ -17,7 +17,7 @@ const KINDS = {web: 'Web page', video: 'Video', image: 'Animation', url: 'Websit
 const MARKS = [30, 60, 120, 240], MAX_FPS = 240;
 // What a web wallpaper can be allowed, by the names gitwall gives it.
 const GRANTS = {
-  internet: ['Internet', 'Websites, your network and this PC'],
+  internet: ['Internet', 'Reach websites, not your network or PC'],
   system: ['PC activity', 'Names and load of your PC\'s parts'],
   music: ['Now playing', 'Title, artist and cover of the song'],
   audio: ['Sound levels', 'How loud your PC is, never the mic'],
@@ -203,12 +203,15 @@ function drawNow() {
 
 let shelved = '';
 function drawShelf() {
-  const key = JSON.stringify(S.wallpapers.map(w => [w.id, w.title, w.thumb])), add = $('add'), focused = document.activeElement;
+  const key = JSON.stringify(S.wallpapers.map(w => [w.id, w.title, w.thumb, w.kind, w.url])), add = $('add'), focused = document.activeElement;
   if (key !== shelved) {
     shelved = key;
     $('shelf').replaceChildren(...S.wallpapers.map(w => {
-      const card = el('button', {className: 'card', title: w.title},
-        el('span', {className: 'pic'}, art(w), el('span', {className: 'on'})), el('span', {className: 'name', textContent: w.title}));
+      // A website can carry any title and picture, so it says what it is.
+      const site = w.kind === 'url' ? URL.parse(w.url)?.host ?? w.url.split('/')[2] : '';
+      const card = el('button', {className: 'card', title: site ? `${w.title} (website: ${site})` : w.title},
+        el('span', {className: 'pic'}, art(w), el('span', {className: 'on'})), el('span', {className: 'name', textContent: w.title}),
+        ...site ? [el('small', {className: 'site', textContent: `Website · ${site}`})] : []);
       card.dataset.id = w.id;
       return card;
     }), add);

@@ -4,7 +4,7 @@
 use crate::clock::{self, Cards};
 use crate::desktop::Rect;
 use crate::feeds::Wants;
-use crate::library::Loading;
+use crate::library::{Loading, SOURCE_BYTES, read_text};
 use gitwall_render::{Canvas, Globals, Gpu, RenderPass, Setting, Shader, Sprite, Sprites, Texture, TextureFormat};
 use gitwall_scene::{Image, Scene};
 use std::path::{Path, PathBuf};
@@ -47,7 +47,7 @@ pub struct Native {
 impl Native {
     /// Start drawing `painting` into `hwnd`, which covers `rect`. Returns what is wrong if the
     /// wallpaper can't be drawn, such as a mistake in a shader. `loading` is kept until it is built,
-    /// even if that takes longer than `start` waits.
+    /// even if that takes longer than `start` waits, and until the card has drawn a few frames.
     pub fn start(
         gpu: Arc<Gpu>,
         hwnd: isize,
@@ -67,11 +67,10 @@ impl Native {
             // while the thread finishes and drops its canvas without drawing.
             let made = unsafe { Canvas::new(gpu.clone(), hwnd, rect.w as u32, rect.h as u32) }
                 .and_then(|canvas| Drawing::new(&gpu, canvas.format(), &painting).map(|d| (canvas, d)));
-            drop(loading);
             match made {
                 Ok((canvas, drawing)) => {
                     if report.send(Ok(())).is_ok() {
-                        run(canvas, drawing, rect, options, receive, &feeds);
+                        run(canvas, drawing, rect, options, receive, &feeds, loading);
                     }
                 }
                 Err(e) => {
@@ -119,7 +118,7 @@ enum Drawing {
 
 impl Drawing {
     fn new(gpu: &Arc<Gpu>, format: TextureFormat, painting: &Painting) -> Result<Drawing, String> {
-        let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
+        let read = |path: &Path| read_text(path, SOURCE_BYTES).map_err(|e| format!("{}: {e}", path.display()));
         match painting {
             Painting::Shader(path, settings) => Ok(Drawing::Shader(Shader::new(gpu, format, &read(path)?, settings)?)),
             Painting::Scene(path) => {
@@ -225,7 +224,11 @@ fn run(
     mut options: Options,
     changes: Receiver<Change>,
     feeds: &Wants,
+    loading: Loading,
 ) {
+    // A shader that freezes the card may take the PC with it before gitwall can act, so the
+    // wallpaper stays noted until its first frames are done.
+    let (mut loading, mut frames) = (Some(loading), 0);
     // The clock only runs while the wallpaper plays, so it continues where it paused.
     let (mut clock, mut last) = (0.0f32, Instant::now());
     let mut overlay =
@@ -264,8 +267,19 @@ fn run(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+        if canvas.gpu().lost() {
+            // The app makes a new `Gpu` and starts over.
+            return;
+        }
         if options.paused {
+            // Quitting or shutting down while paused is not the wallpaper's fault.
+            if let Some(l) = &loading {
+                l.release();
+            }
             continue;
+        }
+        if let Some(l) = &loading {
+            l.mark();
         }
         let dt = last.elapsed().as_secs_f32();
         clock += dt;
@@ -282,6 +296,12 @@ fn run(
             globals.audio[i / 4][i % 4] = *level;
         }
         drawing.draw(&mut canvas, &globals, dt, mouse, &mut overlay);
+        if loading.is_some() {
+            frames += 1;
+            if frames == 3 && canvas.gpu().finished() {
+                loading = None;
+            }
+        }
     }
 }
 

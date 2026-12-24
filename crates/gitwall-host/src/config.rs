@@ -1,6 +1,7 @@
 //! User settings, saved as `gitwall-settings.json` next to the exe so the folder is portable.
 use crate::consent::Grant;
-use crate::library::{Wallpaper, root};
+use crate::hash;
+use crate::library::{Wallpaper, is_bundled, root};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
@@ -36,6 +37,9 @@ pub struct Config {
     pub tour_seen: bool,
     /// Wallpaper id -> the live data the user let it have (see `consent`).
     pub grants: HashMap<String, Grant>,
+    /// `grants` as this Windows account saved them (see `seal`), so that a settings file from
+    /// elsewhere can't allow a wallpaper anything.
+    pub grants_seal: String,
     /// Why the saved settings couldn't be used, if they couldn't (see `load`).
     #[serde(skip)]
     pub unreadable: Option<String>,
@@ -59,6 +63,7 @@ impl Default for Config {
             theme: "auto".into(),
             tour_seen: false,
             grants: HashMap::new(),
+            grants_seal: String::new(),
             unreadable: None,
         }
     }
@@ -80,21 +85,38 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Config::default(),
             read => read.map_err(|e| e.to_string()),
         };
-        text.and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).unwrap_or_else(|e| {
-            let bad = path.with_extension("json.bad");
-            let kept = fs::rename(path, &bad).is_ok();
-            let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let why = format!(
-                "{} couldn't be read ({e}), so gitwall started with its default settings{}",
-                name(path),
-                if kept { format!(" and kept the old file as {}", name(&bad)) } else { String::new() }
-            );
-            Config { unreadable: Some(why), ..Config::default() }
-        })
+        text.and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).map(Config::checked).unwrap_or_else(
+            |e| {
+                let bad = path.with_extension("json.bad");
+                let kept = fs::rename(path, &bad).is_ok();
+                let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let why = format!(
+                    "{} couldn't be read ({e}), so gitwall started with its default settings{}",
+                    name(path),
+                    if kept { format!(" and kept the old file as {}", name(&bad)) } else { String::new() }
+                );
+                Config { unreadable: Some(why), ..Config::default() }
+            },
+        )
+    }
+
+    /// Forget what added wallpapers were allowed unless this account saved it. A built-in one only
+    /// keeps what it had for the files this version wrote, and may hold the user's "no".
+    fn checked(mut self) -> Config {
+        if !hash::sealed(&self.grants_seal, &self.grants_text()) {
+            self.grants.retain(|id, _| is_bundled(id));
+        }
+        self
+    }
+
+    /// The permissions in one fixed order.
+    fn grants_text(&self) -> String {
+        serde_json::to_value(&self.grants).unwrap_or_default().to_string()
     }
 
     /// Written to a temporary file first, so a crash mid-write never leaves a broken settings file.
-    pub fn save(&self) {
+    pub fn save(&mut self) {
+        self.grants_seal = hash::seal(&self.grants_text());
         let temp = path().with_extension("json.tmp");
         if let Ok(json) = serde_json::to_string_pretty(self)
             && fs::write(&temp, json).is_ok()
@@ -159,6 +181,20 @@ mod tests {
         assert_eq!(cfg.fps, Config::default().fps);
         assert_eq!(fs::read_to_string(dir.join("gitwall-settings.json.bad")).unwrap(), r#"{ "fps": 60, "#);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn permissions_saved_elsewhere_are_forgotten() {
+        let grants = r#""grants": {"mine": {"internet": true}, "vinyl": {}}"#;
+        let load = |seal: &str| {
+            let text = format!(r#"{{{grants}, "grants_seal": "{seal}"}}"#);
+            serde_json::from_str::<Config>(&text).unwrap().checked()
+        };
+        let ours = hash::seal(&serde_json::from_str::<Config>(&format!("{{{grants}}}")).unwrap().grants_text());
+        assert_eq!(load(&ours).grants.len(), 2);
+        for forged in ["", "00", "not hex"] {
+            assert_eq!(load(forged).grants.keys().collect::<Vec<_>>(), ["vinyl"], "{forged}");
+        }
     }
 
     #[test]

@@ -11,3 +11,6 @@ publish = false
 raw-window-handle = "0.6"
 wgpu = { version = "31", default-features = false, features = ["std", "dx12", "wgsl"] }
 pollster = "1.0"
+
+[dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Direct3D12", "Win32_UI_WindowsAndMessaging"] }

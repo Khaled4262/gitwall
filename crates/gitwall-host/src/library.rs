@@ -7,13 +7,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const VIDEO: &[&str] = &["mp4", "webm", "mkv", "mov", "m4v"];
-const IMAGE: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
+pub(crate) const VIDEO: &[&str] = &["mp4", "webm", "mkv", "mov", "m4v"];
+pub(crate) const IMAGE: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
 const THUMBNAILS: &[&str] = &["preview.jpg", "preview.png", "preview.gif", "thumbnail.jpg"];
 
 /// File types the "Add wallpaper" dialog accepts.
 pub fn importable() -> Vec<&'static str> {
-    [&["zip", "html", "htm", "wgsl"][..], VIDEO, IMAGE].concat()
+    [&["zip", "html", "htm", "wgsl", "url"][..], VIDEO, IMAGE].concat()
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq)]
@@ -86,7 +86,7 @@ impl Feeds {
                 Kind::Scene => "\"music\"",
                 _ => return false,
             };
-            fs::read_to_string(file).is_ok_and(|text| text.contains(needs))
+            read_text(file, SOURCE_BYTES).is_ok_and(|text| text.contains(needs))
         };
         Feeds {
             system: arguments.contains("--system-information"),
@@ -108,7 +108,7 @@ pub fn walls_dir() -> PathBuf {
 
 /// A file in `dir` that names a wallpaper while it loads, so that one that crashed or hung gitwall
 /// as it loaded is known at the next start, rather than crashing it again.
-pub struct Loading(Option<PathBuf>);
+pub struct Loading(Option<(PathBuf, String)>);
 
 impl Loading {
     pub fn new(dir: &Path, id: &str) -> Loading {
@@ -116,8 +116,23 @@ impl Loading {
         let Some(key) = hash.get(..16) else { return Loading(None) };
         let path = dir.join(key);
         let _ = fs::create_dir_all(dir);
-        let _ = fs::write(&path, id);
-        Loading(Some(path))
+        let loading = Loading(Some((path, id.to_string())));
+        loading.mark();
+        loading
+    }
+
+    /// Note the wallpaper again, after `release`.
+    pub fn mark(&self) {
+        if let Some((path, id)) = &self.0 {
+            let _ = fs::write(path, id);
+        }
+    }
+
+    /// Forget the wallpaper for now.
+    pub fn release(&self) {
+        if let Some((path, _)) = &self.0 {
+            let _ = fs::remove_file(path);
+        }
     }
 
     /// The wallpapers that were still loading when gitwall last stopped. Forgets them.
@@ -131,9 +146,7 @@ impl Loading {
 
 impl Drop for Loading {
     fn drop(&mut self) {
-        if let Some(path) = &self.0 {
-            let _ = fs::remove_file(path);
-        }
+        self.release();
     }
 }
 
@@ -213,7 +226,7 @@ fn kind_url(rel: &str) -> Result<Option<(Kind, String)>, String> {
         "wgsl" => Some((Kind::Shader, file())),
         "json" if rel.ends_with("/scene.json") => Some((Kind::Scene, file())),
         "url" => {
-            let text = fs::read_to_string(walls_dir().join(rel)).map_err(|e| e.to_string())?;
+            let text = read_text(&walls_dir().join(rel), SETTINGS_BYTES).map_err(|e| e.to_string())?;
             Some((Kind::Url, website(text.lines().find_map(|l| l.trim().strip_prefix("URL=")).unwrap_or_default())?))
         }
         e if VIDEO.contains(&e) => player(Kind::Video),
@@ -230,8 +243,23 @@ fn website(url: &str) -> Result<String, String> {
         .ok_or_else(|| format!("{url} isn't a secure website, whose address starts with https://"))
 }
 
+/// The most gitwall reads of a wallpaper's settings or shortcut, and of its shader or scene, so
+/// that a crafted file can't stall every start.
+const SETTINGS_BYTES: u64 = 1 << 20;
+pub const SOURCE_BYTES: u64 = 2 << 20;
+
+/// The text of a wallpaper's file, unless it is larger than `most` bytes.
+pub fn read_text(path: &Path, most: u64) -> std::io::Result<String> {
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(fs::File::open(path)?, most + 1), &mut text)?;
+    if text.len() as u64 > most {
+        return Err(std::io::Error::other(format!("it is larger than {} MB", most >> 20)));
+    }
+    Ok(text)
+}
+
 fn read_json(path: &Path) -> Option<Value> {
-    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
+    serde_json::from_str(&read_text(path, SETTINGS_BYTES).ok()?).ok()
 }
 
 fn title_of(name: &str) -> String {
@@ -285,17 +313,7 @@ pub fn shipped(id: &str) -> Option<String> {
     (!files.is_empty()).then(|| hash::fingerprint_of(files))
 }
 
-/// Built-in wallpapers that later versions left out. `install_bundled` removes their folders, but
-/// only while their `LivelyInfo.json` still says gitwall wrote them.
-const RETIRED: &[&str] = &["aurora", "fireflies", "spectrum", "tide"];
-
 pub fn install_bundled() {
-    for name in RETIRED {
-        let folder = walls_dir().join(name);
-        if read_json(&folder.join("LivelyInfo.json")).is_some_and(|i| i["Author"] == "gitwall") {
-            let _ = fs::remove_dir_all(folder);
-        }
-    }
     for (rel, bytes, replace) in BUNDLED {
         let path = walls_dir().join(rel);
         if *replace || !path.exists() {
@@ -311,7 +329,11 @@ pub fn install_bundled() {
 /// names. None if the folder holds no wallpaper, and an error if `LivelyInfo.json` names a file
 /// outside the folder.
 fn from_folder(name: &str, path: &Path) -> Result<Option<Wallpaper>, String> {
-    let info = read_json(&path.join("LivelyInfo.json")).unwrap_or(json!({}));
+    let settings = path.join("LivelyInfo.json");
+    if fs::metadata(&settings).is_ok_and(|m| m.len() > SETTINGS_BYTES) {
+        return Err(format!("its LivelyInfo.json is larger than {} MB", SETTINGS_BYTES >> 20));
+    }
+    let info = read_json(&settings).unwrap_or(json!({}));
     let file = info["FileName"]
         .as_str()
         .or_else(|| ["scene.json", "shader.wgsl"].into_iter().find(|f| path.join(f).is_file()))
@@ -376,24 +398,36 @@ pub fn scan() -> (Vec<Wallpaper>, Vec<(String, String)>) {
     (walls, skipped)
 }
 
+/// Whether `id` names a wallpaper that ships with gitwall.
+pub fn is_bundled(id: &str) -> bool {
+    bundled().iter().any(|b| id.eq_ignore_ascii_case(b))
+}
+
 /// Copy a picked file into the library; zips are unpacked into their own folder. Returns the id
 /// it gets there.
-pub fn import(src: &Path) -> std::io::Result<String> {
+pub fn import(src: &Path) -> std::io::Result<(String, usize)> {
     let name = src.file_name().unwrap_or_default().to_string_lossy();
     let zip = ext(&name) == "zip";
     let id = if zip { src.file_stem().unwrap_or_default().to_string_lossy() } else { name.clone() };
     // A built-in wallpaper comes allowed what it asks for, so nothing may take its place; `inside`
     // refuses names Windows reads as another, such as `vinyl.`.
-    if bundled().iter().any(|b| id.eq_ignore_ascii_case(b)) {
+    if is_bundled(&id) {
         return Err(std::io::Error::other("a built-in wallpaper has that name"));
     }
     let target = inside(&walls_dir(), &id).ok_or_else(|| std::io::Error::other("a wallpaper can't have that name"))?;
+    let mut left_out = 0;
     if zip {
-        crate::unzip::unpack(src, &target)?;
+        left_out = crate::unzip::unpack(src, &target)?;
+    } else if ext(&name) == "url" {
+        // Written anew: the rest of a shortcut can name an icon on another computer.
+        let text = read_text(src, SETTINGS_BYTES)?;
+        let url = text.lines().find_map(|l| l.trim().strip_prefix("URL=")).unwrap_or_default();
+        let url = website(url).map_err(std::io::Error::other)?;
+        fs::write(&target, format!("[InternetShortcut]\r\nURL={url}\r\n"))?;
     } else {
         fs::copy(src, &target)?;
     }
-    Ok(id.into_owned())
+    Ok((id.into_owned(), left_out))
 }
 
 /// `url` if it is an https address with a host (and maybe a port), without a user name, spaces or
@@ -403,7 +437,7 @@ fn https_link(url: &str) -> Option<&str> {
     let rest = url.get(..8).filter(|s| s.eq_ignore_ascii_case("https://")).and(url.get(8..))?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = match authority.rsplit_once(':') {
-        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok() => host,
         _ => authority,
     };
     let named =
@@ -502,6 +536,7 @@ mod tests {
             "https://example.com/a b",
             "https://example.com:",
             "https://example.com:port",
+            "https://example.com:99999",
             "https://example..com",
             "https://[::1]/",
             "https://127.0.0.1:8443/",

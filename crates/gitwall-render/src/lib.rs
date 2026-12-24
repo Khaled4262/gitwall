@@ -13,6 +13,8 @@ pub use wgpu::{RenderPass, TextureFormat};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 use std::num::NonZeroIsize;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 /// What every wallpaper's shaders can read each frame, in pixels and seconds.
 #[repr(C)]
@@ -42,6 +44,8 @@ pub struct Gpu {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// Set once Windows takes the card away, as after a shader that never finishes.
+    lost: Arc<AtomicBool>,
 }
 
 impl Gpu {
@@ -69,7 +73,28 @@ impl Gpu {
         .map_err(|e| e.to_string())?;
         // A broken wallpaper must not take the app down; errors are reported where they happen.
         device.on_uncaptured_error(Arc::new(|e| eprintln!("gitwall-render: {e}")));
-        Ok(Arc::new(Gpu { instance, adapter, device, queue }))
+        let lost = Arc::new(AtomicBool::new(false));
+        let flag = lost.clone();
+        device.set_device_lost_callback(move |reason, _| {
+            // `Destroyed` is gitwall letting the card go.
+            if reason != wgpu::DeviceLostReason::Destroyed {
+                flag.store(true, Ordering::Relaxed);
+            }
+        });
+        Ok(Arc::new(Gpu { instance, adapter, device, queue, lost }))
+    }
+
+    /// Whether the card was taken away: nothing draws with this `Gpu` any more, and a new one must
+    /// be made.
+    pub fn lost(&self) -> bool {
+        self.lost.load(Ordering::Relaxed)
+    }
+
+    /// Wait until the card has finished what it was given, for at most five seconds. False if it
+    /// didn't.
+    pub fn finished(&self) -> bool {
+        let wait = wgpu::PollType::Wait { submission_index: None, timeout: Some(Duration::from_secs(5)) };
+        self.device.poll(wait).is_ok() && !self.lost()
     }
 
     /// A buffer of `size` bytes that shaders read and the CPU rewrites.
@@ -138,6 +163,9 @@ impl Canvas {
 
     /// Draw one frame with `paint`, which records into a pass cleared to `background` (RGB).
     pub fn draw(&mut self, background: [f32; 3], paint: impl FnOnce(&mut wgpu::RenderPass<'_>)) {
+        if self.gpu.lost() {
+            return;
+        }
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -170,5 +198,44 @@ impl Canvas {
         }
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
+    }
+}
+
+#[cfg(test)]
+mod lost_tests {
+    use super::*;
+    use windows::Win32::Graphics::Direct3D12::ID3D12Device5;
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_POPUP};
+    use windows::core::{Interface, w};
+
+    // Every device on a card is one and the same to Direct3D, so this would break the other tests.
+    #[test]
+    #[ignore = "removes the graphics device; scripts/check.ps1 runs it"]
+    fn a_removed_graphics_card_is_noticed() {
+        // A runner with no graphics card has nothing to take away.
+        let Ok(gpu) = Gpu::new() else { return };
+        assert!(!gpu.lost());
+        // SAFETY: a window of the test's own, shown nowhere, which outlives the canvas.
+        let window = unsafe {
+            CreateWindowExW(Default::default(), w!("STATIC"), None, WS_POPUP, 0, 0, 64, 64, None, None, None, None)
+        }
+        .expect("a window");
+        let mut canvas = unsafe { Canvas::new(gpu.clone(), window.0 as isize, 64, 64) }.expect("a canvas");
+        canvas.draw([0.0; 3], |_| {});
+        {
+            // SAFETY: only this test's own device is removed, and nothing else uses it.
+            let device = unsafe { gpu.device.as_hal::<wgpu::hal::api::Dx12>() }.expect("a DX12 device");
+            let device: ID3D12Device5 = device.raw_device().cast().expect("Windows 10 1809 or later");
+            unsafe { device.RemoveDevice() };
+        }
+        // A wallpaper keeps drawing until it hears: that must not panic, which would end gitwall.
+        for _ in 0..5 {
+            canvas.draw([0.0; 3], |_| {});
+        }
+        assert!(!gpu.finished() && gpu.lost());
+        // Once everything let go of it, a new one works.
+        drop((canvas, gpu));
+        let gpu = Gpu::new().expect("a new device");
+        assert!(!gpu.lost() && gpu.finished());
     }
 }

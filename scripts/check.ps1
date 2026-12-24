@@ -110,6 +110,21 @@ function Stop-Page($target) {
     $ws.Dispose()
 }
 
+# How many of the connections $server got sent it anything it can read. The browser engine opens a
+# connection before it refuses a page the local network, and then sends no request over it, only,
+# for https, the start of a TLS handshake.
+function Read-Requests($server) {
+    $requests = 0
+    while ($server.Pending()) {
+        $client = $server.AcceptTcpClient()
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 1000
+        try { if ($stream.ReadByte() -notin -1, 22) { $requests++ } } catch {}
+        $client.Close()
+    }
+    $requests
+}
+
 # Shows wallpaper $id on every display, then runs $js in it.
 function Test-Wallpaper($id, $page, $js) {
     [void](Invoke-Page panel.html "send({cmd: 'ready'}); send({cmd: 'set', display: '*', id: '$id'}); 1")
@@ -351,6 +366,9 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'check-net', key: 'internet', value: true}); 1")
         Start-Sleep 4
         $online = (Invoke-Page check-net $probe) -split ','
+        Check 'keeps a wallpaper with the internet off this PC' (-not (Read-Requests $server))
+        # A dialog would hang this line until someone closes it.
+        Check 'shows no script dialogs' ((Invoke-Page check-net "confirm('gitwall check')") -eq $false)
         $server.Stop()
         Write-Host "      offline: internet $($offline[0]), WebRTC candidates $($offline[1]), reached this PC $reached; allowed: internet $($online[0]), WebRTC candidates $($online[1])"
         Check 'keeps an added wallpaper offline until it may use the internet' ($offline[0] -eq 'false' -and $offline[1] -eq '0' -and -not $reached -and $online[0] -eq 'true')
@@ -389,6 +407,17 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     foreach ($wait in 1..20) { if ([Win]::Allow()) { $asked = $true; break }; Start-Sleep -Milliseconds 500 }
     Start-Sleep 5
     Check 'opens an allowed website (needs internet)' ($asked -and (Invoke-Page example.com 'document.title') -like '*Example*')
+    $server = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, 0)
+    $server.Start()
+    $local = "127.0.0.1:$($server.LocalEndpoint.Port)"
+    [void](Invoke-Page example.com "fetch('http://$local/', { mode: 'no-cors' }).catch(() => {}); new WebSocket('ws://$local/'); new Image().src = 'http://$local/image'; new Promise(r => setTimeout(r, 4000))")
+    Check 'keeps a website off this PC' (-not (Read-Requests $server))
+    $server.Stop()
+    $switch = { param($on) [void](Invoke-Page panel.html "send({cmd: 'grant', id: 'example.com.url', key: 'internet', value: $on}); 1"); Start-Sleep 5 }
+    & $switch 'false'
+    $off = -not (Get-Pages example.com)
+    & $switch 'true'
+    Check 'turns a website off and on with its switch' ($off -and (Get-Pages example.com))
 
     [void](Invoke-Page panel.html "send({cmd: 'opt', key: 'fps', value: 60}); send({cmd: 'opt', key: 'clock', value: true}); 1")
     Start-Sleep 1

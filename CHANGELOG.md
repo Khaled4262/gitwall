@@ -15,7 +15,14 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 ### Security
 
 - A website wallpaper loads only once you allow its address, including one added with an earlier version, and a changed address asks again. After **Don't allow**, choose the website again to be asked again.
-- gitwall refuses website wallpapers at addresses for this PC or the local network.
+- gitwall refuses website wallpapers at addresses for this PC or the local network, and keeps websites and web wallpapers with **Internet** on off both.
+- Website tiles say which website they are, and each website has an **Internet** switch.
+- A zip unpacks only the files a wallpaper is made of, and marks its scripts as downloaded.
+- Settings, shader and scene files have size limits, so a crafted one can't stall gitwall.
+- After Windows restarts the graphics card, gitwall starts its wallpapers again, or turns off the one that may have caused it.
+- What you allow wallpapers is now saved for your Windows account only. After this update, added wallpapers ask once again for live data, and you turn **Internet** on again for them.
+- Wallpapers can't open message boxes, a page whose files change starts over, and **Open folder** always opens Windows' own Explorer.
+- gitwall no longer deletes the folders of built-in wallpapers from earlier versions.
 
 ### Changed
 

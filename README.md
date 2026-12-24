@@ -38,7 +38,7 @@ Requires the Microsoft Edge WebView2 Runtime, which Windows 10 and 11 include. T
 
 - Closing the panel leaves your wallpapers playing. **App > Quit gitwall** stops them. **App > Hold to uninstall** removes gitwall's shortcuts, start with Windows and data (`%LOCALAPPDATA%\gitwall`), then you delete the folder.
 
-Built in: **Koi Pond** (fish that swim away from your mouse), **Inside the Machine** (a PC motherboard that reacts to your CPU, graphics card, memory and network use) and **Vinyl** (a record player that shows the song playing in any app, with a knob for the PC's volume once you allow it).
+Built in: **Koi Pond** (fish that swim away from your mouse), **Inside the Machine** (a PC motherboard that reacts to your CPU, graphics card, memory and network use) and **Vinyl** (a record player that shows the song playing in any app, with a knob for the PC's volume).
 
 ## How it works
 
@@ -49,11 +49,11 @@ flowchart LR
     App --> Native["Shaders and scenes, drawn with wgpu"]
     App --> Web["Web pages and videos, in WebView2"]
     App --> Pic["Pictures"]
-    Feeds["Live data: system use, song, sound levels"] --> Consent{"Allowed by the user?"}
+    Feeds["Live data: system use, song, sound levels"] --> Consent{"Web page allowed by the user?"}
     Consent -- yes --> Web
-    Consent -- yes --> Native
+    Feeds -- "sound levels only, never leave gitwall" --> Native
 ```
-*Figure: one app places a window per monitor and fills it with the kind of wallpaper chosen. Live data reaches a wallpaper only through the permission check.*
+*Figure: one app places a window per monitor and fills it with the kind of wallpaper chosen. Live data reaches a web page only through the permission check; the built-in ones come allowed.*
 
 ```mermaid
 sequenceDiagram

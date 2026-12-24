@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Cryptography::*;
 
 /// SHA-256 of a wallpaper's files, in hex: a single file, or every file in a folder with its
@@ -107,6 +108,62 @@ impl Drop for Sha256 {
     fn drop(&mut self) {
         let _ = unsafe { BCryptDestroyHash(self.0) };
     }
+}
+
+/// A token that only this Windows account can make for `text`: its hash, encrypted with DPAPI.
+pub fn seal(text: &str) -> String {
+    dpapi(sha256(text.as_bytes()).as_bytes(), true).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Whether `token` is what `seal` made of `text` here.
+pub fn sealed(token: &str, text: &str) -> bool {
+    let bytes = (0..token.len()).step_by(2).map(|i| u8::from_str_radix(token.get(i..i + 2)?, 16).ok());
+    bytes.collect::<Option<Vec<u8>>>().is_some_and(|b| dpapi(&b, false) == sha256(text.as_bytes()).as_bytes())
+}
+
+/// Encrypt or decrypt `data` for this Windows account; empty if Windows won't.
+fn dpapi(data: &[u8], encrypt: bool) -> Vec<u8> {
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    let flags = CRYPTPROTECT_UI_FORBIDDEN;
+    // SAFETY: `input` is only read, and `output` is Windows' to fill and ours to free.
+    unsafe {
+        let done = if encrypt {
+            CryptProtectData(&input, None, None, None, None, flags, &mut output)
+        } else {
+            CryptUnprotectData(&input, None, None, None, None, flags, &mut output)
+        };
+        if done.is_err() || output.pbData.is_null() {
+            return Vec::new();
+        }
+        let out = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(output.pbData.cast())));
+        out
+    }
+}
+
+/// The names, sizes and times of the files at `path`: a quick sign that they changed.
+pub fn stamp(path: &Path) -> String {
+    let mut text = String::new();
+    let mut folders = vec![path.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let files = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries.flatten().map(|e| e.path()).collect(),
+            // A page that is a single file.
+            Err(_) => vec![folder],
+        };
+        for file in files {
+            let Ok(m) = std::fs::symlink_metadata(&file) else { continue };
+            if m.is_dir() {
+                folders.push(file);
+            } else {
+                text += &format!("{}|{}|{:?}\n", file.display(), m.len(), m.modified().ok());
+            }
+        }
+    }
+    let mut lines: Vec<_> = text.lines().collect();
+    lines.sort_unstable();
+    sha256(lines.join("\n").as_bytes())
 }
 
 #[cfg(test)]
