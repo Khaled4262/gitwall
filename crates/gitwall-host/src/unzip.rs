@@ -1,7 +1,50 @@
 //! Unpacking an added zip into the library, safely: a crafted zip can't fill the disk, write outside
 //! its folder or leave a half-replaced wallpaper.
+use crate::library::{IMAGE, VIDEO, ext};
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// The files a wallpaper is made of, besides videos and animations. Anything else in a zip, such
+/// as a program or a shortcut, is left out.
+const PARTS: &[&str] = &[
+    "html", "htm", "js", "mjs", "css", "json", "wgsl", "glsl", "frag", "vert", "wasm", "data", "unityweb", "br", "gz",
+    "bin", "map", "txt", "md", "xml", "csv", "svg", "jpg", "jpeg", "png", "bmp", "ico", "cur", "mp3", "ogg", "wav",
+    "flac", "m4a", "vtt", "woff", "woff2", "ttf", "otf", "glb", "gltf", "obj", "mtl", "atlas", "skel", "hdr", "exr",
+    "ktx2", "basis", "dds",
+];
+/// Parts that Windows would run when double-clicked: they are marked as downloaded, so it warns.
+const SCRIPTS: &[&str] = &["js", "html", "htm", "svg"];
+
+/// Delete everything under `folder` that isn't part of a wallpaper, and return how many files that
+/// was. A folder named like `name.{class id}` is one Windows opens as something else, so it goes too.
+fn keep_parts(folder: &Path) -> std::io::Result<usize> {
+    let mut left_out = 0;
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let (path, name) = (entry.path(), entry.file_name().to_string_lossy().into_owned());
+        if entry.file_type()?.is_dir() {
+            if name.contains(".{") {
+                fs::remove_dir_all(&path)?;
+                left_out += 1;
+            } else {
+                left_out += keep_parts(&path)?;
+            }
+            continue;
+        }
+        let kind = ext(&name);
+        let kind = kind.as_str();
+        if !(PARTS.contains(&kind) || VIDEO.contains(&kind) || IMAGE.contains(&kind)) {
+            fs::remove_file(&path)?;
+            left_out += 1;
+        } else if SCRIPTS.contains(&kind) {
+            // Only NTFS holds the mark; on other drives there is nowhere to put it.
+            let mut mark = path.into_os_string();
+            mark.push(":Zone.Identifier");
+            let _ = fs::write(mark, "[ZoneTransfer]\r\nZoneId=3\r\n");
+        }
+    }
+    Ok(left_out)
+}
 
 /// The most an added zip may unpack to, so that a crafted one can't fill the disk.
 const ZIP_BYTES: u64 = 2 << 30;
@@ -34,28 +77,31 @@ fn small_enough(archive: &mut zip::ZipArchive<fs::File>) -> std::io::Result<()> 
     Ok(())
 }
 
-/// Stage a zip next to its destination and unwrap a single top-level folder.
-pub fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
+/// Stage a zip next to its destination and unwrap a single top-level folder. Returns how many of
+/// its files were left out as no part of a wallpaper.
+pub fn unpack(zip: &Path, target: &Path) -> std::io::Result<usize> {
     // Only clean up a folder created by this import. A sibling with a similar name
     // may itself be a wallpaper.
     let mut temp = target.as_os_str().to_owned();
     temp.push(format!(".unpacking-{}", std::process::id()));
     let temp = PathBuf::from(temp);
     fs::create_dir(&temp)?;
-    let result = (|| -> std::io::Result<()> {
+    let result = (|| -> std::io::Result<usize> {
         let mut archive = zip::ZipArchive::new(fs::File::open(zip)?)?;
         small_enough(&mut archive)?;
         // A link could lead a wallpaper's host out of its folder, so links aren't unpacked.
         let links = zip::read::SymlinkExtractAction::NoExtract;
         let incoming = temp.join("new");
         archive.extract_with_options(&incoming, zip::read::ExtractOptions::default().symlink_action(links))?;
+        let left_out = keep_parts(&incoming)?;
         let items: Vec<_> = fs::read_dir(&incoming)?.collect::<std::io::Result<_>>()?;
         let root = match items.as_slice() {
             [only] if only.path().is_dir() => only.path(),
             _ => incoming,
         };
         if !target.try_exists()? {
-            return fs::rename(root, target);
+            fs::rename(root, target)?;
+            return Ok(left_out);
         }
         if !target.is_dir() {
             return Err(std::io::Error::other("a file has that name"));
@@ -68,7 +114,8 @@ pub fn unpack(zip: &Path, target: &Path) -> std::io::Result<()> {
             }
             return Err(error);
         }
-        fs::remove_dir_all(backup)
+        fs::remove_dir_all(backup)?;
+        Ok(left_out)
     })();
     if !temp.join("previous").try_exists().unwrap_or(true) {
         let _ = fs::remove_dir_all(&temp);
@@ -161,6 +208,26 @@ mod tests {
         unpack(&linked, &dir.join("linked")).unwrap();
         assert!(dir.join("linked/index.html").is_file() && fs::symlink_metadata(dir.join("linked/home")).is_err());
         assert!(!dir.join("bomb").exists() && !dir.join("crowd").exists());
+    }
+
+    #[test]
+    fn only_the_parts_of_a_wallpaper_are_unpacked() {
+        let files = [
+            ("wall/index.html", "a"),
+            ("wall/run.exe", "b"),
+            ("wall/desktop.ini", "c"),
+            ("wall/assets/go.lnk", "d"),
+            ("wall/assets/app.JS", "e"),
+            ("wall/tools.{20D04FE0-3AEA-1069-A2D8-08002B30309D}/x.txt", "f"),
+        ];
+        let (dir, zip) = zip_with("parts", &files);
+        let target = dir.join("wall");
+        assert_eq!(unpack(&zip, &target).unwrap(), 4);
+        assert!(target.join("index.html").is_file() && target.join("assets/app.JS").is_file());
+        for gone in ["run.exe", "desktop.ini", "assets/go.lnk"] {
+            assert!(!target.join(gone).exists(), "{gone}");
+        }
+        assert!(fs::read_to_string(target.join("assets/app.JS:Zone.Identifier")).unwrap().contains("ZoneId=3"));
     }
 
     #[test]

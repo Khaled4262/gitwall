@@ -24,8 +24,11 @@ pub fn map_hosts(view: &WebView, hosts: &[(&str, &Path)]) {
 }
 
 /// Browser flags for every page, as wry sets them: no mini menu or SmartScreen, sound without a click.
-pub const BROWSER: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+/// The `enable` flags turn on Chromium's local network checks, which refuse a page from the internet
+/// this PC and the local network unless it is permitted, and no page is (see `guarded`).
+pub const BROWSER: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+     --enable-features=LocalNetworkAccessChecks,msWebViewAllowLocalNetworkAccessChecks \
+     --autoplay-policy=no-user-gesture-required";
 /// Browser flags added for pages that may not use the internet: every request goes to a proxy that
 /// isn't there, requests to this PC's own servers too.
 pub const OFFLINE: &str = "--proxy-server=http://127.0.0.1:9 --proxy-bypass-list=<-loopback>";
@@ -84,6 +87,10 @@ pub fn guarded(environment: ICoreWebView2Environment) -> WebViewBuilder<'static>
 pub fn lock(view: &WebView) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use windows::core::Interface;
+    // A wallpaper's `alert` would put a window with its own words on the desktop.
+    if let Ok(settings) = unsafe { view.webview().Settings() } {
+        let _ = unsafe { settings.SetAreDefaultScriptDialogsEnabled(false) };
+    }
     if let Ok(settings) = unsafe { view.webview().Settings() }.and_then(|s| s.cast::<ICoreWebView2Settings8>()) {
         let _ = unsafe { settings.SetIsReputationCheckingRequired(false) };
     }

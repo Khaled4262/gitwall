@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::consent::{self, Grant};
 use crate::desktop::{self, Desktop, Host, Monitor};
 use crate::feeds::{Feed, Wants};
+use crate::hash;
 use crate::layer::CardLayer;
 use crate::library::{self, Feeds, Kind, Loading, Wallpaper};
 use crate::native::{self, Native, Painting};
@@ -118,6 +119,13 @@ fn without_user_folders(text: &str, gitwall: &Path, profile: Option<&Path>) -> S
     text
 }
 
+/// Of the shaders and scenes on show (id, whether built in), those to leave out after the graphics
+/// card was lost: the added ones, as the built-in ones are known to run; else all of them.
+fn suspects(shown: &[(String, bool)]) -> Vec<String> {
+    let added = shown.iter().any(|(_, built_in)| !built_in);
+    shown.iter().filter(|(_, built_in)| !added || !built_in).map(|(id, _)| id.clone()).collect()
+}
+
 struct Screen {
     monitor: Monitor,
     // The page or the GPU drawing that shows the wallpaper. Declared before `host` so they are
@@ -132,12 +140,16 @@ struct Screen {
     paused: bool,
     /// Since when no one can see the screen: it is covered, locked or used remotely.
     hidden_since: Option<Instant>,
+    /// When its shader or scene started, to tell one that takes the graphics card with it.
+    started: Instant,
     /// A shader or scene put away while hidden for long, to free the graphics card's memory.
     asleep: bool,
     /// Live data the wallpaper wants.
     feeds: Feeds,
     /// The fingerprint of a web page's files when it loaded (see `consent`).
     files: String,
+    /// Their names, sizes and times then.
+    stamp: String,
     /// Its page failed: it is loaded again at the next tick.
     failed: bool,
     /// When its page last failed, to tell a page that keeps failing.
@@ -186,6 +198,8 @@ pub struct App {
     track: Value,
     /// The graphics card, opened when the first shader wallpaper starts.
     gpu: Option<Arc<gitwall_render::Gpu>>,
+    /// When the graphics card was last lost.
+    gpu_lost: Option<Instant>,
     /// Set by `--bench`, which measures wallpapers as they play.
     never_pause: bool,
     /// When the wallpapers last changed by themselves (see `Config::rotate`).
@@ -211,7 +225,14 @@ impl App {
         let events = if cfg.calendar { calendar::events() } else { Vec::new() };
         let loading = data_dir.join("loading");
         let why = "gitwall stopped while loading it last time; choose it in the panel to try again";
-        let left_out = Loading::unfinished(&loading).into_iter().map(|id| (id, why)).collect();
+        let left_out = Loading::unfinished(&loading)
+            .into_iter()
+            .map(|id| {
+                // Noted again, so it stays left out until it loads once more.
+                std::mem::forget(Loading::new(&loading, &id));
+                (id, why)
+            })
+            .collect();
         App {
             cfg,
             lib,
@@ -231,6 +252,7 @@ impl App {
             wants,
             track: Value::Null,
             gpu: None,
+            gpu_lost: None,
             never_pause: false,
             rotated: Instant::now(),
             asking: HashSet::new(),
@@ -287,9 +309,11 @@ impl App {
                 wallpaper: String::new(),
                 paused: false,
                 hidden_since: None,
+                started: Instant::now(),
                 asleep: false,
                 feeds: Feeds::default(),
                 files: String::new(),
+                stamp: String::new(),
                 failed: false,
                 crashes: Vec::new(),
             });
@@ -359,12 +383,16 @@ impl App {
             let shown = self.lib.iter().find(|w| w.id == s.wallpaper && !self.left_out.contains_key(&w.id));
             if let Some(mut w) = shown.cloned() {
                 let loading = Loading::new(&self.loading, &w.id);
+                if w.kind == Kind::Web {
+                    s.stamp = hash::stamp(&library::walls_dir().join(&w.id));
+                }
                 s.files = w.fingerprint();
                 w.feeds = self.permitted(&w, &s.files);
                 if matches!(w.kind, Kind::Shader | Kind::Scene) {
                     match self.native_view(s, &w, loading) {
                         Ok(n) => {
                             n.cards(self.cards(s));
+                            s.started = Instant::now();
                             s.native = Some(n);
                         }
                         Err(e) => problems.push(format!("{}: {e}", w.title)),
@@ -664,6 +692,7 @@ impl App {
         for l in self.screens.iter_mut().filter_map(|s| s.layer.as_mut()) {
             l.tick();
         }
+        self.recover_gpu();
         let monitors = desktop::monitors();
         let current: Vec<_> = self.screens.iter().map(|s| s.monitor.clone()).collect();
         if monitors != current || self.desktop.as_ref().is_some_and(|d| !d.alive()) {
@@ -690,6 +719,9 @@ impl App {
         }
         self.rotate();
         self.ticks += 1;
+        if self.ticks.is_multiple_of(10) {
+            self.recheck_files();
+        }
         if self.ticks.is_multiple_of(40) {
             self.update_input_targets();
             if self.cfg.calendar {
@@ -822,12 +854,12 @@ impl App {
         let _ = panel.evaluate_script(&format!("render(JSON.parse({}))", js_text(&state)));
     }
 
-    /// For each web wallpaper on show, what it may ask for (the internet, and the live data it asks
+    /// For each web page or website on show, what it may ask for (the internet, and the live data it asks
     /// for) and what it has.
     fn permissions(&self) -> Map<String, Value> {
         let mut shown = Map::new();
         for s in &self.screens {
-            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper && w.kind == Kind::Web) {
+            if let Some(w) = self.lib.iter().find(|w| w.id == s.wallpaper && matches!(w.kind, Kind::Web | Kind::Url)) {
                 let grant = self.cfg.grants.get(&w.id);
                 let (mut asks, mut has) = (json!(w.feeds), json!(consent::allowed(w, grant, &s.files)));
                 asks["internet"] = true.into();
@@ -901,7 +933,8 @@ impl App {
     /// the panel.
     fn set_grant(&mut self, id: &str, key: &str, on: bool) {
         self.rescan();
-        let Some(w) = self.lib.iter().find(|w| w.id == id && w.kind == Kind::Web) else { return };
+        let has_switch = |w: &&Wallpaper| w.kind == Kind::Web || (w.kind == Kind::Url && key == "internet");
+        let Some(w) = self.lib.iter().find(|w| w.id == id).filter(has_switch) else { return };
         let files = w.fingerprint();
         if files.is_empty() || self.screens.iter().any(|s| s.wallpaper == id && s.files != files) {
             self.restart(id);
@@ -952,7 +985,8 @@ impl App {
             "legal" => return self.show_legal(&text("doc")),
             "add" => return self.add_files(),
             "folder" => {
-                let _ = std::process::Command::new("explorer").arg(library::walls_dir()).spawn();
+                let windows = std::env::var_os("SystemRoot").map_or_else(|| "C:\\Windows".into(), PathBuf::from);
+                let _ = std::process::Command::new(windows.join("explorer.exe")).arg(library::walls_dir()).spawn();
             }
             "opt" => return self.set_option(&text("key"), &m["value"], once),
             "grant" => self.set_grant(&text("id"), &text("key"), m["value"].as_bool().unwrap_or(false)),
@@ -989,7 +1023,7 @@ impl App {
     /// Show `id` on `display` (`*` for all of them). With `only`, the other displays show nothing.
     fn set_wallpaper(&mut self, display: &str, id: &str, only: bool) {
         self.left_out.remove(id);
-        // A website has no switch in the panel: choosing it again after "Don't allow" asks again.
+        // Choosing a website again after "Don't allow" asks again.
         if self.lib.iter().any(|w| w.id == id && w.kind == Kind::Url)
             && self.cfg.grants.get(id).is_some_and(|g| !g.internet)
         {
@@ -1000,6 +1034,64 @@ impl App {
         let problems = self.load_wallpapers();
         if !problems.is_empty() {
             self.tell(&problems.join("\n\n"));
+        }
+    }
+
+    /// Windows took the graphics card away: start the shaders and scenes over with a new one, or
+    /// leave out the ones that may have caused it (see `suspects`).
+    fn recover_gpu(&mut self) {
+        if !self.gpu.as_ref().is_some_and(|g| g.lost()) {
+            return;
+        }
+        let now = Instant::now();
+        let shown: Vec<_> = self
+            .screens
+            .iter()
+            .filter(|s| s.native.is_some())
+            .map(|s| (s.wallpaper.clone(), library::is_bundled(&s.wallpaper)))
+            .collect();
+        let soon = self.screens.iter().any(|s| s.native.is_some() && now - s.started < Duration::from_secs(15));
+        let again = self.gpu_lost.replace(now).is_some_and(|t| now - t < Duration::from_secs(60));
+        for s in &mut self.screens {
+            if s.native.is_some() {
+                s.unload();
+            }
+        }
+        self.gpu = None;
+        let mut problems = Vec::new();
+        if soon || again {
+            let why = "the graphics card stopped responding while it was on show; choose it in the panel to try again";
+            for id in suspects(&shown) {
+                // Noted as if it were still loading, so the next start leaves it out too.
+                std::mem::forget(Loading::new(&self.loading, &id));
+                self.left_out.insert(id, why);
+            }
+        } else {
+            problems.push("Windows restarted the graphics card, so gitwall started its wallpapers again.".into());
+        }
+        problems.extend(self.load_wallpapers());
+        self.write_log(&problems);
+        if soon || again {
+            problems.push("A wallpaper may have frozen the graphics card, so it was turned off.".into());
+        }
+        self.tell(&problems.join("\n\n"));
+        self.push_state();
+    }
+
+    /// WebView2 reads a page's files as they are now, so one that was allowed something and has
+    /// changed since it loaded starts over, and the user is asked again.
+    fn recheck_files(&mut self) {
+        let changed: Vec<_> = self
+            .screens
+            .iter()
+            .filter(|s| s.view.is_some())
+            .filter(|s| self.cfg.grants.get(&s.wallpaper).is_some_and(|g| g.internet || g.allowed != Feeds::default()))
+            .filter(|s| self.lib.iter().any(|w| w.id == s.wallpaper && w.kind == Kind::Web))
+            .filter(|s| hash::stamp(&library::walls_dir().join(&s.wallpaper)) != s.stamp)
+            .map(|s| s.wallpaper.clone())
+            .collect();
+        for id in changed {
+            self.restart(&id);
         }
     }
 
@@ -1041,7 +1133,14 @@ impl App {
                 ));
             } else {
                 match library::import(file) {
-                    Ok(id) => added.push(id),
+                    Ok((id, left_out)) => {
+                        if left_out > 0 {
+                            problems.push(format!(
+                                "{name}: left out {left_out} file(s) that are no part of a wallpaper, such as programs."
+                            ));
+                        }
+                        added.push(id);
+                    }
                     Err(e) => problems.push(format!("Couldn't add {name}: {e}")),
                 }
             }
@@ -1049,6 +1148,12 @@ impl App {
         self.rescan();
         for (id, why) in self.skipped.iter().filter(|(id, _)| added.contains(id)) {
             problems.push(format!("Couldn't add {id}: {why}"));
+        }
+        if self.lib.iter().any(|w| added.contains(&w.id) && matches!(w.kind, Kind::Shader)) {
+            problems.push(
+                "A shader runs on your graphics card, and a faulty one can freeze it for a moment. Add only shaders you trust."
+                    .into(),
+            );
         }
         for id in &added {
             if let Some(w) = self.lib.iter().find(|w| &w.id == id && (consent::asks(w) || w.kind == Kind::Url)).cloned()
@@ -1224,6 +1329,13 @@ fn js_text(value: &impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_graphics_card_is_blamed_on_added_wallpapers_first() {
+        let shown = [("mine".to_string(), false), ("built-in".to_string(), true)];
+        assert_eq!(suspects(&shown), ["mine"]);
+        assert_eq!(suspects(&shown[1..]), ["built-in"]);
+    }
 
     #[test]
     fn a_page_that_keeps_failing_is_left_out() {

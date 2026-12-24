@@ -12,7 +12,7 @@ A wallpaper is a file or a folder inside `wallpapers/`:
 | Video or picture | the file itself. gitwall shows JPEG, PNG and BMP pictures itself; GIF, WebP and AVIF go through a page so that they can move |
 | Website | a Windows `.url` shortcut to an `https://` address  |
 
-**Add wallpaper** in the panel copies a file into `wallpapers/`, and unpacks a `.zip` into a folder of its own. A zip can hold up to 2 GB in 10,000 files, and links in it are left out.
+**Add wallpaper** in the panel copies a file into `wallpapers/`, and unpacks a `.zip` into a folder of its own. A zip can hold up to 2 GB in 10,000 files. Links are left out, and so is any file that is no part of a wallpaper, such as a program or a shortcut: gitwall keeps pages, scripts, styles, data, shaders, models, pictures, sound, video and fonts. `LivelyInfo.json`, `LivelyProperties.json` and `.url` files can be up to 1 MB, and shaders and scenes up to 2 MB.
 
 A folder can also include:
 

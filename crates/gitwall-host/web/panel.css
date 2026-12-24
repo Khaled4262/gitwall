@@ -155,7 +155,8 @@ main:has(#brightness:active) .dim{transition:none}
 .pic{position:relative;display:block;aspect-ratio:16/9;margin-bottom:6px;overflow:hidden;border-radius:10px;background:var(--fill);transition:translate .25s var(--ease)}
 .card:hover .pic{translate:0 -3px}
 .card[aria-pressed=true] .pic{outline:2px solid var(--ink);outline-offset:2px}
-.name{display:block;overflow:hidden;text-overflow:ellipsis}
+.name,.site{display:block;overflow:hidden;text-overflow:ellipsis}
+.site{color:var(--soft);font-weight:400;white-space:nowrap}
 .on{position:absolute;right:6px;bottom:6px;padding:0 7px;border-radius:7px;background:#000c;color:#fff;font:600 12px/20px var(--display)}
 #add .pic{display:grid;place-items:center}
 #add svg{width:22px;height:22px}
