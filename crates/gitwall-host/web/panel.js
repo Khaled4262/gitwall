@@ -377,6 +377,7 @@ function drawOwn() {
   $('reset').hidden = !$('own').childElementCount;
   say($('plain'), !w ? 'Choose a wallpaper to see its settings.' : $('own').childElementCount ? '' : `This ${KINDS[w.kind].toLowerCase()} has no settings of its own.`);
   $('permissions').hidden = !asks.length;
+  $('unsaved').hidden = !w || !S.unsaved.includes(w.id);
 }
 
 // One of a wallpaper's own settings, described by its LivelyProperties.json.
@@ -452,6 +453,7 @@ function notify(text) {
   $('noticeText').textContent = text;
   $('notice').hidden = false;
 }
+on($('retry'), 'click', () => send({cmd: 'save'}));
 on($('dismiss'), 'click', () => { $('notice').hidden = true; });
 
 // A document gitwall carries inside the exe, sent when asked for: the large ones stay out of the

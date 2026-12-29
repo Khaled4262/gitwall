@@ -6,6 +6,8 @@
 # but to an added wallpaper only once allowed, keeps an added wallpaper offline until it may use
 # the internet, frees the graphics card while hidden, keeps its settings, leaves out a wallpaper
 # it was still loading when it stopped, quits cleanly, and removes itself from the PC when asked.
+# The build under test keeps its data, shortcuts and start with Windows in a folder and a registry
+# key of their own, so an installed gitwall stays as it is, also when this script is stopped halfway.
 # While the screen is locked it checks that everything pauses instead of what plays. First it
 # runs the unit tests that need a desktop, which `cargo test` leaves out.
 # Usage, after `cargo build --release` (or pass -Exe dist\gitwall\gitwall.exe to check a release):
@@ -14,6 +16,43 @@ param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\gitwall.exe'))
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Exe)) { throw 'Build first: cargo build --release' }
 if (Get-Process gitwall -ErrorAction SilentlyContinue) { throw 'Quit gitwall (and Lively Wallpaper) first.' }
+# Versions up to 0.1.4 know no test folder: they would use, and remove, an installed gitwall's data.
+if (-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Exe)).Contains('GITWALL_TEST_ROOT')) {
+    throw "$Exe has no test folder, so checking it could remove an installed gitwall's data. Check a newer build."
+}
+
+# Everything the checks make: the exe with its settings and wallpapers in $dir, and in $root what
+# gitwall keeps elsewhere on a PC. What a run that was stopped left there goes first.
+$base = Join-Path $env:TEMP 'gitwall-check'
+$dir = "$base\gitwall"
+$root = "$base\root"
+$data = "$root\data"
+$link = "$root\Start menu\gitwall.lnk"
+$desktopLink = "$root\Desktop\gitwall.lnk"
+$testKey = 'HKCU:\Software\gitwall-check'
+$run = "$testKey\Run"
+Remove-Item $base, $testKey -Recurse -Force -ErrorAction SilentlyContinue
+if (Test-Path $base) { throw "Couldn't empty $base. Close what uses it, then run this again." }
+New-Item $dir, "$root\Start menu", "$root\Desktop" -ItemType Directory | Out-Null
+
+# What an installed gitwall has on this PC: its data, its shortcuts and its start with Windows.
+function Get-Installed {
+    $links = 'Programs', 'Desktop' | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) 'gitwall.lnk' }
+    $files = Get-ChildItem "$env:LOCALAPPDATA\gitwall" -Recurse -Force -ErrorAction SilentlyContinue
+    # A folder goes by its name alone, as Windows lists its new time late.
+    $files | ForEach-Object { if ($_.PSIsContainer) { $_.FullName } else { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" } }
+    $links | Where-Object { Test-Path $_ } | ForEach-Object { "$_ $((Get-FileHash $_).Hash) $((Get-Item $_).LastWriteTimeUtc.Ticks)" }
+    (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).gitwall
+}
+$installed = (Get-Installed) -join "`n"
+
+# Stops the checks unless the gitwall they started made its browser profile and shortcut in $root,
+# which was empty before.
+function Assert-TestFolder {
+    if (-not (Test-Path "$data\WebView2-offline*") -or -not (Test-Path $link)) {
+        throw "gitwall isn't using its test folder, so the checks stopped before they could change an installed one."
+    }
+}
 
 Add-Type @'
 using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -74,7 +113,7 @@ function Check($name, $ok) {
 # The pages whose address contains $page, from the debugging ports of gitwall's two browsers: one
 # for pages that may use the internet, one for those that may not.
 function Get-Pages($page) {
-    $ports = Get-Content "$env:LOCALAPPDATA\gitwall\WebView2*\EBWebView\DevToolsActivePort" -TotalCount 1 -ErrorAction SilentlyContinue
+    $ports = Get-Content "$data\WebView2*\EBWebView\DevToolsActivePort" -TotalCount 1 -ErrorAction SilentlyContinue
     $targets = foreach ($port in $ports) { try { Invoke-RestMethod "http://127.0.0.1:$port/json" } catch {} }
     $targets | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like "*$page*" }
 }
@@ -132,13 +171,17 @@ function Test-Wallpaper($id, $page, $js) {
     Invoke-Page $page $js
 }
 
-function Start-Gitwall {
+function Start-Exe {
     # Each browser picks a free port and names it in its profile.
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=0'
-    $process = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
-    Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    $env:GITWALL_TEST_ROOT = $root
+    try { Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru }
+    finally { Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, Env:GITWALL_TEST_ROOT }
+}
+
+function Start-Gitwall {
+    Start-Exe
     Start-Sleep 8
-    $process
 }
 
 function Stop-Gitwall($process) {
@@ -163,24 +206,13 @@ foreach ($test in $ran) {
 if (-not $ran -or $LASTEXITCODE) { $tests -notmatch '^\s*(Compiling|Finished|Running|Doc-tests|running|test |$)' | Write-Host }
 if (-not $ran) { Check 'runs the unit tests that need a desktop' $false }
 
-# gitwall points its shortcuts and the sign-in entry at the exe it runs, and the last check removes
-# them; put them back afterwards.
-$link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\gitwall.lnk"
-$linkBackup = if (Test-Path $link) { [IO.File]::ReadAllBytes($link) }
-$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'gitwall.lnk'
-$desktopBackup = if (Test-Path $desktopLink) { [IO.File]::ReadAllBytes($desktopLink) }
-$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-$runBackup = (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall
-
-$dir = Join-Path $env:TEMP 'gitwall-check'
-Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-New-Item $dir -ItemType Directory | Out-Null
 Copy-Item $Exe $dir
 $today = Get-Date -Format 'yyyy-MM-dd'
 Set-Content "$dir\calendar.json" "{ `"events`": [ { `"title`": `"gitwall check event`", `"start`": `"$today`", `"allDay`": true } ] }"
 $app = Start-Gitwall
 try {
     Check 'starts and keeps running' (-not $app.HasExited)
+    Assert-TestFolder
     # A shader the checks draw: colors that drift with time.
     Set-Content "$dir\wallpapers\check shader.wgsl" 'fn wallpaper(pixel: vec2f) -> vec3f { let uv = pixel / globals.resolution; return 0.5 + 0.4 * cos(globals.time + uv.xyx * 2.0 + vec3f(0.0, 2.0, 4.0)); }'
     $log = Get-Content "$dir\gitwall-log.txt" -ErrorAction SilentlyContinue
@@ -192,7 +224,7 @@ try {
     $unwired = $hosts | Where-Object { [Win]::Showing($_) -and -not [Win]::HasPage($_) }
     Check 'mouse is wired to every playing wallpaper' ($hosts.Count -eq $screens.Count -and -not $unwired)
 
-    $second = Start-Process "$dir\gitwall.exe" -WorkingDirectory $dir -PassThru
+    $second = Start-Exe
     Start-Sleep 3
     Check 'a second launch does not start a second copy' ($second.HasExited -and -not $app.HasExited)
 
@@ -269,7 +301,7 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
         # WebView2 keeps the page's crash dump in gitwall's browser profile and sends no report: in
         # its crash database's settings.dat, uploads are off (bit 0 of byte 8) and none was tried
         # (the time of the last try, from byte 16, is 0).
-        $crashpad = "$env:LOCALAPPDATA\gitwall\WebView2-offline\EBWebView\Crashpad"
+        $crashpad = "$data\WebView2-offline\EBWebView\Crashpad"
         $dumps = @(Get-ChildItem "$crashpad\reports" -Filter *.dmp -ErrorAction SilentlyContinue)
         $db = if (Test-Path "$crashpad\settings.dat") { [IO.File]::ReadAllBytes("$crashpad\settings.dat") }
         $sends = $db.Length -lt 24 -or ($db[8] -band 1) -or [BitConverter]::ToInt64($db, 16) -ne 0
@@ -432,8 +464,8 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
     # out at the next start until it is chosen again.
     [void](Test-Wallpaper 'koi-pond' panel.html '1')
     [void](Stop-Gitwall $app)
-    New-Item "$env:LOCALAPPDATA\gitwall\loading" -ItemType Directory -Force | Out-Null
-    [IO.File]::WriteAllText("$env:LOCALAPPDATA\gitwall\loading\check", 'koi-pond')
+    New-Item "$data\loading" -ItemType Directory -Force | Out-Null
+    [IO.File]::WriteAllText("$data\loading\check", 'koi-pond')
     $app = Start-Gitwall
     $left = (Get-Content "$dir\gitwall-log.txt") -like 'problem: koi-pond is left out: gitwall stopped while loading it*'
     $none = -not (Get-Pages koi-pond)
@@ -442,21 +474,20 @@ $f.Add_Shown({ [K]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [K]::keybd_event(0
 
     # Remove gitwall from the PC as the panel's button does once confirmed, with a desktop shortcut
     # and the start with Windows to remove too. A second copy deletes the data once gitwall quits.
+    Assert-TestFolder
     [void](Invoke-Page panel.html "send({cmd: 'desktopShortcut'}); send({cmd: 'opt', key: 'autostart', value: true}); 1")
     Start-Sleep 1
     $made = (Test-Path $desktopLink) -and (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall
     try { [void](Invoke-Page panel.html "send({cmd: 'remove'}); 1") } catch {}
     $quit = $app.WaitForExit(10000)
     Get-Process gitwall -ErrorAction SilentlyContinue | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
-    $traces = (Test-Path $link) -or (Test-Path $desktopLink) -or (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall -or (Test-Path "$env:LOCALAPPDATA\gitwall")
+    $traces = (Test-Path $link) -or (Test-Path $desktopLink) -or (Get-ItemProperty $run -ErrorAction SilentlyContinue).gitwall -or (Test-Path $data)
     Check 'removes itself from the PC when asked' ($made -and $quit -and -not $traces)
 } finally {
     if ($shell) { $shell.UndoMinimizeAll() }
     if (-not $app.HasExited) { [void](Stop-Gitwall $app) }
-    if ($linkBackup) { [IO.File]::WriteAllBytes($link, $linkBackup) } else { Remove-Item $link -ErrorAction SilentlyContinue }
-    if ($desktopBackup) { [IO.File]::WriteAllBytes($desktopLink, $desktopBackup) } else { Remove-Item $desktopLink -ErrorAction SilentlyContinue }
-    if ($runBackup) { Set-ItemProperty $run gitwall $runBackup } else { Remove-ItemProperty $run gitwall -ErrorAction SilentlyContinue }
-    Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+    Check 'leaves an installed gitwall as it was' (((Get-Installed) -join "`n") -eq $installed)
+    Remove-Item $base, $testKey -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host $(if ($failed) { "$failed check(s) failed" } elseif ($skipped) { 'All other checks passed. Run it again while signed in for the skipped ones.' } else { 'All checks passed. Now go through the rest of TESTING.md.' })
 exit $failed

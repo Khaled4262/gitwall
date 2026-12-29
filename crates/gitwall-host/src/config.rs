@@ -1,11 +1,12 @@
 //! User settings, saved as `gitwall-settings.json` next to the exe so the folder is portable.
-use crate::consent::Grant;
+use crate::consent::{Grant, Revoked};
+use crate::data::REVOKED;
 use crate::hash;
-use crate::library::{Wallpaper, is_bundled, root};
+use crate::library::{Wallpaper, bundled, is_bundled, root};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
 };
@@ -43,6 +44,14 @@ pub struct Config {
     /// Why the saved settings couldn't be used, if they couldn't (see `load`).
     #[serde(skip)]
     pub unreadable: Option<String>,
+    /// Wallpapers whose permissions changed since the settings were last saved.
+    #[serde(skip)]
+    pub unsaved: BTreeSet<String>,
+    #[serde(skip)]
+    pub revoked: Revoked,
+    /// Where the settings are saved.
+    #[serde(skip)]
+    pub file: PathBuf,
 }
 
 impl Default for Config {
@@ -65,17 +74,30 @@ impl Default for Config {
             grants: HashMap::new(),
             grants_seal: String::new(),
             unreadable: None,
+            unsaved: BTreeSet::new(),
+            revoked: Revoked::default(),
+            file: PathBuf::new(),
         }
     }
 }
 
-fn path() -> PathBuf {
-    root().join("gitwall-settings.json")
-}
-
 impl Config {
-    pub fn load() -> Config {
-        Config::load_from(&path())
+    /// The saved settings, with the permissions noted in gitwall's data folder `data` taken back.
+    pub fn load(data: &Path) -> Config {
+        Config::open(root().join("gitwall-settings.json"), Revoked(data.join(REVOKED)))
+    }
+
+    fn open(file: PathBuf, revoked: Revoked) -> Config {
+        let mut cfg = Config { revoked, ..Config::load_from(&file) };
+        cfg.file = file;
+        let known: BTreeSet<String> = cfg.grants.keys().cloned().chain(bundled()).collect();
+        for id in known.into_iter().filter(|id| cfg.revoked.has(id)) {
+            // Kept, with nothing allowed: a built-in wallpaper without one is allowed what it asks for.
+            let grant = cfg.grants.entry(id.clone()).or_default();
+            *grant = Grant { files: std::mem::take(&mut grant.files), ..Grant::default() };
+            cfg.unsaved.insert(id);
+        }
+        cfg
     }
 
     /// The settings saved at `path`, or the defaults. Settings that can't be read are moved aside
@@ -115,14 +137,33 @@ impl Config {
     }
 
     /// Written to a temporary file first, so a crash mid-write never leaves a broken settings file.
-    pub fn save(&mut self) {
+    pub fn save(&mut self) -> Result<(), String> {
         self.grants_seal = hash::seal(&self.grants_text());
-        let temp = path().with_extension("json.tmp");
-        if let Ok(json) = serde_json::to_string_pretty(self)
-            && fs::write(&temp, json).is_ok()
-        {
-            let _ = fs::rename(temp, path());
-        }
+        let temp = self.file.with_extension("json.tmp");
+        serde_json::to_string_pretty(self)
+            .map_err(std::io::Error::from)
+            .and_then(|json| fs::write(&temp, json))
+            .and_then(|()| fs::rename(&temp, &self.file))
+            .map_err(|e| format!("gitwall couldn't save its settings: {e}"))?;
+        self.unsaved.clear();
+        self.revoked.clear();
+        Ok(())
+    }
+
+    /// Keep and save the user's decision for the wallpaper `id`. It counts from now on even if it
+    /// can't be saved. It is noted first, so that what was saved before doesn't count at the next start.
+    pub fn decide(&mut self, id: &str, grant: Grant) -> Result<(), String> {
+        self.grants.insert(id.to_string(), grant);
+        self.unsaved.insert(id.to_string());
+        let noted = self.revoked.add(id);
+        self.save().map_err(|e| {
+            let next = if noted.is_ok() {
+                "gitwall uses your choice until it quits, and then starts with this wallpaper's permissions off."
+            } else {
+                "gitwall uses your choice until it quits, but an earlier one may come back after that."
+            };
+            format!("{e}. {next} Check that the disk isn't full, then press Try again under Permissions.")
+        })
     }
 
     /// Settings to send to a wallpaper: its defaults, overridden by the user's changes.
@@ -166,6 +207,63 @@ mod tests {
         assert_eq!(values["fish"], 25);
         assert_eq!(values["night"], false);
         assert!(!values.contains_key("info"));
+    }
+
+    #[test]
+    fn a_permission_taken_back_stays_off_when_saving_fails() {
+        use crate::consent::{allowed, approve_bundled, online};
+        use crate::library::{Feeds, shipped};
+        let dir = std::env::temp_dir().join("gitwall-test-revoked");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let open = || Config::open(dir.join("gitwall-settings.json"), Revoked(dir.join("data").join(REVOKED)));
+        let music = Feeds { music: true, ..Feeds::default() };
+        let page = |id: &str| Wallpaper {
+            id: id.into(),
+            title: id.into(),
+            kind: Kind::Web,
+            url: String::new(),
+            thumb: None,
+            props: None,
+            feeds: music,
+        };
+        let (mine, vinyl, files) = (page("mine"), page("vinyl"), shipped("vinyl").unwrap());
+        let has = |cfg: &Config, w: &Wallpaper, files: &str| {
+            let grant = cfg.grants.get(&w.id);
+            (online(w, grant, files), allowed(w, grant, files) == music)
+        };
+        let all = |files: &str| Grant { files: files.into(), allowed: music, internet: true };
+        let mut cfg = open();
+        cfg.decide("mine", all("a")).unwrap();
+        cfg.decide("vinyl", all(&files)).unwrap();
+        assert_eq!((has(&open(), &mine, "a"), has(&open(), &vinyl, &files)), ((true, true), (true, true)));
+
+        // A folder where the new settings would be written makes every save fail.
+        let blocked = dir.join("gitwall-settings.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        for (id, files, key) in [("mine", "a", "internet"), ("vinyl", files.as_str(), "music")] {
+            let mut grant = all(files);
+            assert!(grant.switch(key, false));
+            assert!(cfg.decide(id, grant).unwrap_err().contains("permissions off"));
+        }
+        assert_eq!((has(&cfg, &mine, "a"), has(&cfg, &vinyl, &files)), ((false, true), (true, false)), "at once");
+        assert_eq!(cfg.unsaved.len(), 2);
+
+        // Opened again, the saved settings still allow everything, but none of it counts.
+        let mut again = open();
+        approve_bundled(&mut again.grants, &[page("vinyl")], |_| files.clone());
+        assert_eq!((has(&again, &mine, "a"), has(&again, &vinyl, &files)), ((false, false), (false, false)));
+        assert_eq!(again.unsaved.len(), 2);
+        assert!(again.save().is_err() && again.unsaved.len() == 2);
+
+        // Once a save works the decision is in the settings, and what is allowed next stays.
+        fs::remove_dir(&blocked).unwrap();
+        cfg.save().unwrap();
+        assert!(cfg.unsaved.is_empty() && open().unsaved.is_empty());
+        assert_eq!((has(&open(), &mine, "a"), has(&open(), &vinyl, &files)), ((false, true), (true, false)));
+        cfg.decide("mine", all("a")).unwrap();
+        assert_eq!(has(&open(), &mine, "a"), (true, true));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

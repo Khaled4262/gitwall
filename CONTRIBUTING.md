@@ -65,7 +65,9 @@ Open the pull request against `main` and fill in its checklist. It can be merged
    git push origin v0.2.0
    ```
 
-4. GitHub builds the zip, attests that it built it from the tag, and opens a draft release with that version's changelog section, the zip's SHA-256 and how to check the attestation. Check the draft, then publish it.
+4. GitHub builds the zip, attests that it built it from the tag, and opens a draft release with that version's changelog section, the zip's SHA-256 and how to check the attestation. Check the draft.
+5. Unpack the draft's zip and check that very build: `powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -Exe <folder>\gitwall\gitwall.exe`, and `gh attestation verify` as in [TESTING.md](TESTING.md). Add to the release notes the commit, the Windows and WebView2 versions, how many checks passed, and the zip's SHA-256. Leave out names, paths and addresses.
+6. Publish it only if everything passed. Otherwise delete the draft, fix the problem and release a new version.
 
 ## Packaging
 
@@ -101,6 +103,7 @@ crates/
       library.rs    the wallpapers folder, built-in wallpapers, importing
       unzip.rs      unpacking an added zip safely
       hash.rs       SHA-256 fingerprints of a wallpaper's files
+      data.rs       the data folder: gitwall's own pages and fresh browser profiles; the test folder
       consent.rs    what a web wallpaper may know or reach, and the question that asks
       wic.rs        reads picture files through Windows Imaging
       feeds.rs      live system readings, the playing song and audio levels

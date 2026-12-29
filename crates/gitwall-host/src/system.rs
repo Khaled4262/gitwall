@@ -1,5 +1,6 @@
 //! Process-level Windows helpers: one running copy, shortcuts, start with Windows, removing
 //! gitwall from the PC, battery state, and whether anyone can see the desktop.
+use crate::data::{self, Places};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
@@ -107,11 +108,13 @@ pub enum Place {
 
 /// Where gitwall's shortcut in `place` goes.
 fn shortcut(place: Place) -> Option<PathBuf> {
-    let id = match place {
-        Place::StartMenu => FOLDERID_Programs,
-        Place::Desktop => FOLDERID_Desktop,
+    let folder = match (Places::here().shortcuts, place) {
+        (Some((start_menu, _)), Place::StartMenu) => start_menu,
+        (Some((_, desktop)), Place::Desktop) => desktop,
+        (None, Place::StartMenu) => known_folder(&FOLDERID_Programs)?,
+        (None, Place::Desktop) => known_folder(&FOLDERID_Desktop)?,
     };
-    Some(known_folder(&id)?.join("gitwall.lnk"))
+    Some(folder.join("gitwall.lnk"))
 }
 
 /// Make sure `place` has a "gitwall" shortcut that opens this exe.
@@ -167,9 +170,13 @@ pub fn remove_data(pid: u32, data: &Path) {
         }
     }
     // Only gitwall's own folders: someone may have put the gitwall folder itself in `data`.
-    let folders = ["web", "WebView2", "WebView2-offline", "loading"].map(|f| data.join(f));
+    let mut folders = vec![data.join(data::LOADING), data.join(data::REVOKED)];
+    for name in [data::WEB, data::ONLINE, data::OFFLINE] {
+        folders.extend(data::copies(data, name).unwrap_or_default());
+    }
     for _ in 0..40 {
-        if folders.iter().all(|f| std::fs::remove_dir_all(f).is_ok() || !f.exists()) {
+        folders.retain(|f| data::remove(f).is_err());
+        if folders.is_empty() {
             let _ = std::fs::remove_dir(data);
             return;
         }
@@ -198,18 +205,16 @@ pub fn missing_requirement() -> Option<String> {
     None
 }
 
-const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-
 pub fn autostart() -> bool {
     winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
-        .open_subkey(RUN_KEY)
+        .open_subkey(Places::here().run_key)
         .and_then(|k| k.get_value::<String, _>("gitwall"))
         .is_ok()
 }
 
 pub fn set_autostart(on: bool) {
     let hkcu = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER);
-    if let Ok((key, _)) = hkcu.create_subkey(RUN_KEY) {
+    if let Ok((key, _)) = hkcu.create_subkey(Places::here().run_key) {
         let _ = if on {
             let exe = std::env::current_exe().unwrap_or_default();
             key.set_value("gitwall", &format!("\"{}\" {BACKGROUND_FLAG}", exe.display()))
@@ -276,7 +281,7 @@ mod tests {
     fn removing_gitwall_deletes_only_its_own_data() {
         let data = std::env::temp_dir().join("gitwall-test-remove");
         let _ = std::fs::remove_dir_all(&data);
-        for folder in ["web", "WebView2", "loading"] {
+        for folder in ["web", "WebView2", "WebView2-offline.1", "loading", "revoked"] {
             std::fs::create_dir_all(data.join(folder).join("inside")).unwrap();
         }
         std::fs::write(data.join("gitwall.exe"), b"").unwrap();

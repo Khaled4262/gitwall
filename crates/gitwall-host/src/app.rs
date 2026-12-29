@@ -1,9 +1,10 @@
 //! Application state: one wallpaper per monitor, the control panel and the settings that tie them together.
 use crate::audio;
-use crate::browser::{BROWSER, OFFLINE, environment, guarded, lock, map_hosts, offline_profile};
+use crate::browser::{self, BROWSER, OFFLINE, OfflineProfile, environment, guarded, lock, map_hosts};
 use crate::clock::Cards;
 use crate::config::Config;
 use crate::consent::{self, Grant};
+use crate::data::{Fresh, LOADING, RealDisk};
 use crate::desktop::{self, Desktop, Host, Monitor};
 use crate::feeds::{Feed, Wants};
 use crate::hash;
@@ -65,6 +66,18 @@ fn from_panel(uri: &str) -> bool {
 /// host.
 fn reach(w: &Wallpaper) -> String {
     if w.kind == Kind::Url { "https://".into() } else { w.url.split_inclusive('/').take(3).collect() }
+}
+
+/// Say what keeps the control panel from opening, in a window of its own on its own thread, so the
+/// wallpapers play on.
+fn alert(problem: String) {
+    std::thread::spawn(move || {
+        rfd::MessageDialog::new()
+            .set_title("gitwall")
+            .set_description(problem)
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+    });
 }
 
 /// Tell the main loop when the page's renderer or browser process exits or stops responding.
@@ -182,12 +195,18 @@ pub struct App {
     screens: Vec<Screen>,
     panel: Option<(Window, WebView)>,
     /// The folder of the browser profile for pages that may use the internet: websites, and
-    /// wallpapers allowed it.
-    online: PathBuf,
-    /// The folder of the browser profile for every other page, with the `OFFLINE` flags. A
-    /// profile's browser keeps the flags it started with, so the two can't share one.
-    offline: PathBuf,
-    web_dir: PathBuf,
+    /// wallpapers allowed it. Or why there is none, as for the next two.
+    online: Result<PathBuf, String>,
+    /// The browser profile for every other page, with the `OFFLINE` flags. A profile's browser
+    /// keeps the flags it started with, so the two can't share one.
+    offline: Result<OfflineProfile, String>,
+    /// gitwall's own pages.
+    web_dir: Result<PathBuf, String>,
+    /// What went wrong as gitwall started, for the log, and for the panel until it has shown it.
+    startup: Vec<String>,
+    untold: Vec<String>,
+    /// Why the wallpapers that should show now don't.
+    failures: Vec<String>,
     proxy: EventLoopProxy<Event>,
     pause_item: CheckMenuItem,
     /// The calendar's events, read only while the calendar is on.
@@ -212,18 +231,25 @@ impl App {
     pub fn new(
         mut cfg: Config,
         data_dir: &Path,
-        web_dir: PathBuf,
+        fresh: Fresh,
         proxy: EventLoopProxy<Event>,
         pause_item: CheckMenuItem,
         wants: Arc<Wants>,
     ) -> App {
         input::enable(cfg.mouse);
         let (lib, skipped) = library::scan();
-        if consent::approve_bundled(&mut cfg.grants, &lib, Wallpaper::fingerprint) {
-            cfg.save();
+        let mut startup = fresh.problems;
+        if !cfg.unsaved.is_empty() {
+            startup.push(format!(
+                "What you last chose under Permissions couldn't be saved, so nothing is allowed for: {}.",
+                cfg.unsaved.iter().cloned().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        if consent::approve_bundled(&mut cfg.grants, &lib, Wallpaper::fingerprint) || !cfg.unsaved.is_empty() {
+            startup.extend(cfg.save().err());
         }
         let events = if cfg.calendar { calendar::events() } else { Vec::new() };
-        let loading = data_dir.join("loading");
+        let loading = data_dir.join(LOADING);
         let why = "gitwall stopped while loading it last time; choose it in the panel to try again";
         let left_out = Loading::unfinished(&loading)
             .into_iter()
@@ -242,9 +268,12 @@ impl App {
             desktop: None,
             screens: Vec::new(),
             panel: None,
-            online: data_dir.join("WebView2"),
-            offline: offline_profile(data_dir.join("WebView2-offline")),
-            web_dir,
+            online: fresh.online,
+            offline: fresh.offline.map(OfflineProfile::new),
+            web_dir: fresh.web,
+            untold: startup.clone(),
+            startup,
+            failures: Vec::new(),
             proxy,
             pause_item,
             events,
@@ -266,10 +295,7 @@ impl App {
             self.cfg.displays.insert(s.monitor.name.clone(), id.to_string());
         }
         self.never_pause = true;
-        let problems = self.load_wallpapers();
-        if !problems.is_empty() {
-            self.write_log(&problems);
-        }
+        self.load_and_log();
     }
 
     /// What `--bench` measured on: the frame rate and the monitors.
@@ -352,7 +378,7 @@ impl App {
         if let Some(why) = &self.cfg.unreadable {
             log += &format!("\nproblem: {why}");
         }
-        for p in problems {
+        for p in self.startup.iter().chain(problems) {
             log += &format!("\nproblem: {p}");
         }
         let profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
@@ -408,7 +434,10 @@ impl App {
                     }
                 } else {
                     let online = consent::online(&w, self.cfg.grants.get(&w.id), &s.files);
-                    s.view = self.wallpaper_view(&s.host, &w, online);
+                    s.view = self.wallpaper_view(&s.host, &w, online).unwrap_or_else(|e| {
+                        problems.push(format!("{}: {e}", w.title));
+                        None
+                    });
                     let cards = self.cards(s);
                     // Made after the page's window, so it shows above it.
                     s.layer = s.view.as_ref().and_then(|_| CardLayer::new(s.host.0)).map(|mut l| {
@@ -425,8 +454,18 @@ impl App {
         if !self.screens.iter().any(|s| s.native.is_some()) {
             self.gpu = None;
         }
+        self.failures = problems.clone();
         self.update_input_targets();
         self.apply_pause();
+        problems
+    }
+
+    /// The same, with what went wrong also in the log.
+    fn load_and_log(&mut self) -> Vec<String> {
+        let problems = self.load_wallpapers();
+        if !problems.is_empty() {
+            self.write_log(&problems);
+        }
         problems
     }
 
@@ -452,21 +491,23 @@ impl App {
         )
     }
 
-    /// A guarded page in the profile for pages that may, or may not, use the internet, unless
-    /// WebView2 can't start that profile.
-    fn builder(&self, online: bool) -> Option<WebViewBuilder<'static>> {
+    /// A guarded page in the profile for pages that may, or may not, use the internet, or why that
+    /// profile can't be used.
+    fn builder(&mut self, online: bool) -> Result<WebViewBuilder<'static>, String> {
         let environment = if online {
-            environment(&self.online, BROWSER)
+            environment(self.online.as_ref()?, BROWSER)?
         } else {
-            environment(&self.offline, &format!("{BROWSER} {OFFLINE}"))
+            let start = |folder: &Path| environment(folder, &format!("{BROWSER} {OFFLINE}"));
+            self.offline.as_mut().map_err(|e| e.clone())?.start(&RealDisk, start)?
         };
-        environment.map(guarded)
+        Ok(guarded(environment))
     }
 
-    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Option<WebView> {
+    /// The page that shows `w`: none for a website the user hasn't allowed.
+    fn wallpaper_view(&mut self, host: &Host, w: &Wallpaper, online: bool) -> Result<Option<WebView>, String> {
         // A website loads only once the user said yes to its address.
         if w.kind == Kind::Url && !online {
-            return None;
+            return Ok(None);
         }
         let overlay = include_str!("../web/overlay.js").replace("__GW_INIT__", &page_settings(&self.cfg).to_string());
         let settings = js_text(&Value::Object(self.cfg.values(w)));
@@ -500,32 +541,32 @@ impl App {
                 }
             })
             .build(host)
-            .ok()?;
+            .map_err(|e| e.to_string())?;
         lock(&view);
         match w.kind {
-            Kind::Web => map_hosts(&view, &[(&library::site(&w.id), &self.site_folder(w))]),
+            Kind::Web => map_hosts(&view, &[(&library::site(&w.id), &self.site_folder(w)?)]),
             Kind::Video | Kind::Image => map_hosts(
                 &view,
-                &[("gw.example", &library::walls_dir()), ("player.example", &self.web_dir.join("player"))],
+                &[("gw.example", &library::walls_dir()), ("player.example", &self.web_dir.as_ref()?.join("player"))],
             ),
             _ => {}
         }
         watch_failures(&view, host.0.0 as isize, self.proxy.clone());
-        let _ = view.load_url(&w.url);
-        Some(view)
+        browser::open(&view, &w.url)?;
+        Ok(Some(view))
     }
 
     /// The folder a web wallpaper's host serves: its own, or for a page that sits in the library on
     /// its own, a copy of that page alone.
-    fn site_folder(&self, w: &Wallpaper) -> PathBuf {
+    fn site_folder(&self, w: &Wallpaper) -> Result<PathBuf, String> {
         let path = library::walls_dir().join(&w.id);
         if path.is_dir() {
-            return path;
+            return Ok(path);
         }
-        let folder = self.web_dir.join("pages").join(library::site(&w.id));
+        let folder = self.web_dir.as_ref()?.join("pages").join(library::site(&w.id));
         let _ = std::fs::create_dir_all(&folder);
         let _ = std::fs::copy(&path, folder.join(&w.id));
-        folder
+        Ok(folder)
     }
 
     /// Send the mouse to the pages on show, websites aside: what a person does on their desktop is
@@ -621,7 +662,7 @@ impl App {
             self.update_input_targets();
         }
         if wake {
-            self.load_wallpapers(); // which calls this again
+            self.load_and_log(); // which calls this again
             return;
         }
         let showing = || self.screens.iter().filter(|s| s.loaded() && !s.paused);
@@ -721,6 +762,10 @@ impl App {
         self.ticks += 1;
         if self.ticks.is_multiple_of(10) {
             self.recheck_files();
+            // `--bench` shows wallpapers that must not be saved as the user's.
+            if !self.cfg.unsaved.is_empty() && !self.never_pause && self.cfg.save().is_ok() {
+                self.push_state();
+            }
         }
         if self.ticks.is_multiple_of(40) {
             self.update_input_targets();
@@ -747,11 +792,9 @@ impl App {
                 self.cfg.displays.insert(s.monitor.name.clone(), next.to_string());
             }
         }
-        self.cfg.save();
-        let problems = self.load_wallpapers();
-        if !problems.is_empty() {
-            self.write_log(&problems);
-        }
+        let mut problems: Vec<_> = self.cfg.save().err().into_iter().collect();
+        problems.extend(self.load_and_log());
+        self.tell(&problems);
         self.push_state();
     }
 
@@ -774,6 +817,13 @@ impl App {
             }
             return;
         }
+        if let Err(e) = self.show_panel(target) {
+            alert(format!("gitwall can't show its control panel. {e}"));
+        }
+    }
+
+    fn show_panel(&mut self, target: &Target) -> Result<(), String> {
+        let pages = self.web_dir.as_ref()?.join("panel");
         // The page draws its own title bar, so that the light of the wallpapers reaches the edges.
         let (mut w, mut h) = (960.0, 640.0);
         let mut builder = WindowBuilder::new()
@@ -790,9 +840,9 @@ impl App {
             let y = pos.y as f64 + size.height as f64 - (h + 72.0) * sf;
             builder = builder.with_position(PhysicalPosition::new(x, y));
         }
-        let Ok(window) = builder.with_inner_size(LogicalSize::new(w, h)).build(target) else { return };
+        let window = builder.with_inner_size(LogicalSize::new(w, h)).build(target).map_err(|e| e.to_string())?;
         let dark = self.cfg.theme == "dark" || (self.cfg.theme == "auto" && window.theme() == Theme::Dark);
-        let Some(builder) = self.builder(false) else { return };
+        let builder = self.builder(false)?;
         let (messages, drops) = (self.proxy.clone(), self.proxy.clone());
         let view = builder
             .with_background_color(if dark { (11, 12, 14, 255) } else { (230, 232, 235, 255) })
@@ -809,20 +859,26 @@ impl App {
                     let _ = messages.send_event(Event::Ipc(r.into_body()));
                 }
             })
-            .build(&window);
-        if let Ok(view) = view {
-            lock(&view);
-            map_hosts(&view, &[("app.example", &self.web_dir.join("panel")), ("gw.example", &library::walls_dir())]);
-            let _ = view.load_url(PANEL);
-            self.panel = Some((window, view));
+            .build(&window)
+            .map_err(|e| e.to_string())?;
+        lock(&view);
+        map_hosts(&view, &[("app.example", &pages), ("gw.example", &library::walls_dir())]);
+        browser::open(&view, PANEL)?;
+        self.panel = Some((window, view));
+        Ok(())
+    }
+
+    /// Say in the panel what went wrong, if anything did.
+    fn tell(&self, problems: &[String]) {
+        if let Some((_, panel)) = self.panel.as_ref().filter(|_| !problems.is_empty()) {
+            let _ = panel.evaluate_script(&format!("notify({})", json!(problems.join("\n\n"))));
         }
     }
 
-    /// Say in the panel what went wrong with something done there.
-    fn tell(&self, text: &str) {
-        if let Some((_, panel)) = &self.panel {
-            let _ = panel.evaluate_script(&format!("notify({})", json!(text)));
-        }
+    /// Save the settings, or say in the panel why they aren't.
+    fn save(&mut self) {
+        let unsaved = self.cfg.save().err();
+        self.tell(unsaved.as_slice());
     }
 
     /// Send the current state to the control panel.
@@ -849,7 +905,7 @@ impl App {
             "autostart": system::autostart(), "fps": c.fps, "brightness": c.brightness,
             "icons": c.icons, "clock": c.clock, "calendar": c.calendar, "mouse": c.mouse, "rotate": c.rotate,
             "theme": c.theme, "tourSeen": c.tour_seen,
-            "permissions": self.permissions(),
+            "permissions": self.permissions(), "unsaved": c.unsaved,
         });
         let _ = panel.evaluate_script(&format!("render(JSON.parse({}))", js_text(&state)));
     }
@@ -916,16 +972,17 @@ impl App {
     pub fn decided(&mut self, id: String, files: String, allowed: Feeds, website: bool) {
         self.asking.remove(&id);
         if !self.lib.iter().any(|w| w.id == id && w.fingerprint() == files) {
-            self.restart(&id);
+            let problems = self.restart(&id);
+            self.tell(&problems);
             self.push_state();
             return;
         }
         let internet = website || self.cfg.grants.get(&id).is_some_and(|g| g.files == files && g.internet);
-        self.cfg.grants.insert(id.clone(), Grant { files, allowed, internet });
-        self.cfg.save();
+        let mut problems: Vec<_> = self.cfg.decide(&id, Grant { files, allowed, internet }).err().into_iter().collect();
         if allowed != Feeds::default() || website {
-            self.restart(&id);
+            problems.extend(self.restart(&id));
         }
+        self.tell(&problems);
         self.push_state();
     }
 
@@ -936,34 +993,43 @@ impl App {
         let has_switch = |w: &&Wallpaper| w.kind == Kind::Web || (w.kind == Kind::Url && key == "internet");
         let Some(w) = self.lib.iter().find(|w| w.id == id).filter(has_switch) else { return };
         let files = w.fingerprint();
-        if files.is_empty() || self.screens.iter().any(|s| s.wallpaper == id && s.files != files) {
-            self.restart(id);
-            self.tell(
-                "This wallpaper's files changed or couldn't be read, so its permissions are off. Check them again.",
+        let changed = files.is_empty() || self.screens.iter().any(|s| s.wallpaper == id && s.files != files);
+        let saved = self.cfg.grants.get(id);
+        let mut problems = Vec::new();
+        let mut grant = if changed {
+            problems.push(
+                "This wallpaper's files changed or couldn't be read, so its permissions are off. Check them again."
+                    .to_string(),
             );
+            // What was allowed for the files it had counts again if they come back.
+            saved.cloned().unwrap_or_default()
+        } else {
+            Grant { allowed: consent::allowed(w, saved, &files), internet: consent::online(w, saved, &files), files }
+        };
+        if !grant.switch(key, on) {
             return;
         }
-        let grant = self.cfg.grants.get(id);
-        let (mut allowed, mut internet) = (consent::allowed(w, grant, &files), consent::online(w, grant, &files));
-        match key {
-            "internet" => internet = on,
-            "system" => allowed.system = on,
-            "music" => allowed.music = on,
-            "audio" => allowed.audio = on,
-            "volume" => allowed.volume = on,
-            _ => return,
+        // Stopped before anything else, so that what is turned off ends at once.
+        self.stop(id);
+        if !changed || !on {
+            problems.extend(self.cfg.decide(id, grant).err());
         }
-        self.cfg.grants.insert(id.to_string(), Grant { files, allowed, internet });
-        self.cfg.save();
-        self.restart(id);
+        problems.extend(self.restart(id));
+        self.tell(&problems);
     }
 
-    /// Start `id` over where it shows, with its files and permissions as they are now.
-    fn restart(&mut self, id: &str) {
+    /// Take `id` off the screens that show it.
+    fn stop(&mut self, id: &str) {
         for s in self.screens.iter_mut().filter(|s| s.wallpaper == id) {
             s.unload();
         }
-        self.load_wallpapers();
+    }
+
+    /// Start `id` over where it shows, with its files and permissions as they are now. Returns what
+    /// went wrong, which is also in the log.
+    fn restart(&mut self, id: &str) -> Vec<String> {
+        self.stop(id);
+        self.load_and_log()
     }
 
     /// Messages from the control panel.
@@ -972,15 +1038,22 @@ impl App {
         let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
         let once = m["once"].as_bool().unwrap_or(false);
         match m["cmd"].as_str().unwrap_or_default() {
-            "ready" => self.rescan(),
+            "ready" => {
+                self.rescan();
+                let mut problems = std::mem::take(&mut self.untold);
+                problems.extend(self.failures.iter().cloned());
+                self.tell(&problems);
+            }
+            "save" => self.save(),
             "set" => self.set_wallpaper(&text("display"), &text("id"), false),
             "show" => self.set_wallpaper(&text("display"), &text("id"), true),
             "prop" => self.set_prop(&text("id"), &text("key"), &m["value"], once),
             "reset" => {
                 let id = text("id");
                 self.cfg.props.remove(&id);
-                self.cfg.save();
-                self.restart(&id);
+                let mut problems: Vec<_> = self.cfg.save().err().into_iter().collect();
+                problems.extend(self.restart(&id));
+                self.tell(&problems);
             }
             "legal" => return self.show_legal(&text("doc")),
             "add" => return self.add_files(),
@@ -1030,11 +1103,9 @@ impl App {
             self.cfg.grants.remove(id);
         }
         assign(&mut self.cfg.displays, self.screens.iter().map(|s| s.monitor.name.as_str()), display, id, only);
-        self.cfg.save();
-        let problems = self.load_wallpapers();
-        if !problems.is_empty() {
-            self.tell(&problems.join("\n\n"));
-        }
+        let mut problems: Vec<_> = self.cfg.save().err().into_iter().collect();
+        problems.extend(self.load_and_log());
+        self.tell(&problems);
     }
 
     /// Windows took the graphics card away: start the shaders and scenes over with a new one, or
@@ -1074,7 +1145,7 @@ impl App {
         if soon || again {
             problems.push("A wallpaper may have frozen the graphics card, so it was turned off.".into());
         }
-        self.tell(&problems.join("\n\n"));
+        self.tell(&problems);
         self.push_state();
     }
 
@@ -1091,7 +1162,8 @@ impl App {
             .map(|s| s.wallpaper.clone())
             .collect();
         for id in changed {
-            self.restart(&id);
+            let problems = self.restart(&id);
+            self.tell(&problems);
         }
     }
 
@@ -1099,7 +1171,7 @@ impl App {
     fn set_prop(&mut self, id: &str, key: &str, value: &Value, once: bool) {
         if !once {
             self.cfg.props.entry(id.to_string()).or_default().insert(key.to_string(), value.clone());
-            self.cfg.save();
+            self.save();
         }
         let js = format!("window.livelyPropertyListener && livelyPropertyListener({}, {value})", json!(key));
         let wallpaper = self.lib.iter().find(|w| w.id == id);
@@ -1164,11 +1236,10 @@ impl App {
                 }
             }
             // A wallpaper added again shows its new files.
-            self.restart(id);
+            self.stop(id);
         }
-        if !problems.is_empty() {
-            self.tell(&problems.join("\n\n"));
-        }
+        problems.extend(self.load_and_log());
+        self.tell(&problems);
         self.push_state();
     }
 
@@ -1236,7 +1307,7 @@ impl App {
         if once {
             return;
         }
-        self.cfg.save();
+        self.save();
         self.apply_pause();
         self.push_state();
     }

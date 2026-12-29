@@ -2,12 +2,12 @@
 
 gitwall has no account, collects nothing about you and has no server: it sends nothing anywhere itself. Websites you add as wallpapers and web wallpapers you allow the internet reach the internet, as pages in a browser do.
 
-Web wallpapers and websites run in Microsoft's WebView2 runtime, which is part of Windows. Like the rest of Windows, it sends Microsoft the diagnostic data that **Settings > Privacy & security > Diagnostics & feedback** allows. The reports of its crashes, which hold what a page had in memory, stay on this PC instead: gitwall has WebView2 keep them in its browser profiles, which it empties at every start. gitwall also turns off WebView2's SmartScreen checks, which would send Microsoft the address of each page. If `gitwall.exe` itself crashes, Windows Error Reporting handles it under the same diagnostics setting.
+Web wallpapers and websites run in Microsoft's WebView2 runtime, which is part of Windows. Like the rest of Windows, it sends Microsoft the diagnostic data that **Settings > Privacy & security > Diagnostics & feedback** allows. The reports of its crashes, which hold what a page had in memory, stay on this PC instead: gitwall has WebView2 keep them in its browser profiles, which it empties at every start (see below). gitwall also turns off WebView2's SmartScreen checks, which would send Microsoft the address of each page. If `gitwall.exe` itself crashes, Windows Error Reporting handles it under the same diagnostics setting.
 
 ## What gitwall keeps, and where
 
 - **The gitwall folder**, where `gitwall.exe` is: your settings in `gitwall-settings.json`, including what each wallpaper may have; the wallpapers you added; `gitwall-log.txt`; and `gitwall-bench.txt` after `--bench`.
-- **`%LOCALAPPDATA%\gitwall`**: gitwall's own pages, the browser profiles that web wallpapers and websites run in, with the reports of any crashes of their pages, and the names of the wallpapers it is loading. The browser profiles are emptied at every start, so a website's cookies and cache, and crash reports, last only until gitwall starts again.
+- **`%LOCALAPPDATA%\gitwall`**: gitwall's own pages, the browser profiles that web wallpapers and websites run in, with the reports of any crashes of their pages, the names of the wallpapers it is loading, and a note of each wallpaper whose permissions you changed until that is saved in your settings. The browser profiles are emptied at every start, so a website's cookies and cache, and crash reports, last only until gitwall starts again. If another program still holds some of those files, gitwall says so in the panel and the log, starts with a new, empty profile, and deletes the old one at a later start.
 - **A shortcut** in the Start menu, and on the desktop if you add one, and an entry in your sign-in apps while **Start with Windows** is on.
 
 **App > Uninstall gitwall** removes all of it except the gitwall folder, which you then delete (see the README's Uninstall section).
