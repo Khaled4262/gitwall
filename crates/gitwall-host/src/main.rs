@@ -8,6 +8,7 @@ mod calendar;
 mod clock;
 mod config;
 mod consent;
+mod data;
 mod desktop;
 mod feeds;
 mod hash;
@@ -21,7 +22,7 @@ mod unzip;
 mod wic;
 
 use app::{App, Event, VERSION};
-use std::path::PathBuf;
+use data::{Fresh, Places, RealDisk};
 use std::time::{Duration, Instant};
 use system::Signal;
 use tao::event::{Event as TaoEvent, WindowEvent};
@@ -34,8 +35,9 @@ const TICK: Duration = Duration::from_millis(1500);
 fn main() {
     system::load_dlls_from_windows_only();
     let args: Vec<String> = std::env::args().collect();
+    let data_dir = Places::here().data;
     if let Some(pid) = args.iter().position(|a| a == system::REMOVE_FLAG).and_then(|i| args.get(i + 1)?.parse().ok()) {
-        system::remove_data(pid, &data_dir());
+        system::remove_data(pid, &data_dir);
         return;
     }
     let problem = match system::claim_single_instance() {
@@ -55,25 +57,7 @@ fn main() {
         args.iter().position(|a| a == bench::FLAG).map(|i| args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(30));
     let background = bench_secs.is_some() || args.iter().any(|a| a == system::BACKGROUND_FLAG);
 
-    // The WebView2 profiles are cleared on start so an updated wallpaper is never served from an old
-    // cache. The panel and the media player each get a folder, as each is served on its own host.
-    let data_dir = data_dir();
-    let web_dir = data_dir.join("web");
-    let _ = std::fs::remove_dir_all(data_dir.join("WebView2"));
-    let _ = std::fs::remove_dir_all(data_dir.join("WebView2-offline"));
-    let _ = std::fs::remove_dir_all(&web_dir);
-    for (file, text) in [
-        ("panel/panel.html", include_str!("../web/panel.html")),
-        ("panel/panel.css", include_str!("../web/panel.css")),
-        ("panel/panel.js", include_str!("../web/panel.js")),
-        ("player/player.html", include_str!("../web/player.html")),
-        ("player/player.css", include_str!("../web/player.css")),
-        ("player/player.js", include_str!("../web/player.js")),
-    ] {
-        let path = web_dir.join(file);
-        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&web_dir));
-        let _ = std::fs::write(path, text);
-    }
+    let fresh = Fresh::new(&data_dir, &RealDisk, Duration::from_secs(2));
     library::install_bundled();
     let _ = system::create_shortcut(system::Place::StartMenu);
     if system::autostart() {
@@ -101,7 +85,7 @@ fn main() {
         }
     }));
 
-    let cfg = config::Config::load();
+    let cfg = config::Config::load(&data_dir);
     let open = MenuItem::new("Open gitwall", true, None);
     let pause = CheckMenuItem::new("Pause wallpapers", true, cfg.paused, None);
     let reload = MenuItem::new("Reload wallpapers", true, None);
@@ -115,7 +99,7 @@ fn main() {
         .build()
         .ok();
 
-    let mut app = App::new(cfg, &data_dir, web_dir, proxy, pause.clone(), wants);
+    let mut app = App::new(cfg, &data_dir, fresh, proxy, pause.clone(), wants);
     app.build_screens();
     if !background || !app.has_wallpapers() {
         app.open_panel(&event_loop, false);
@@ -176,10 +160,4 @@ fn main() {
             _ => {}
         }
     });
-}
-
-/// Where gitwall keeps its own pages, the WebView2 profiles and the names of the wallpapers it is
-/// loading: %LOCALAPPDATA%\gitwall.
-fn data_dir() -> PathBuf {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("gitwall")
 }

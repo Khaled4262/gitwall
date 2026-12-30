@@ -4,6 +4,16 @@ All notable changes to gitwall are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Security
+
+- A permission you turn off stays off after a restart even if gitwall couldn't save its settings. The panel says when a choice isn't saved and lets you try again.
+- gitwall starts no offline page unless the setting that keeps it offline is in place, and shows no page if the WebView2 Runtime is too old to stop links from opening other apps. It says what to do instead.
+- If files from last time can't be deleted at the start, such as crash reports, gitwall says so, uses new folders and deletes the old ones later. It opens the panel only once all of the panel's files are written.
+
+### Fixed
+
+- gitwall says when it can't save its settings, show a page or open its panel, instead of doing nothing.
+
 ## [0.1.4] - 2026-12-24
 
 ### Added

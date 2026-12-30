@@ -3,9 +3,12 @@
 //! user allows it for the files it has then; the internet is the user's to turn on. A change to any
 //! of its files takes both back, and the user is asked about live data again. The built-in
 //! wallpapers come allowed what they ask for.
+use crate::hash;
 use crate::library::{self, Feeds, Kind, Wallpaper};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io;
+use std::path::PathBuf;
 
 /// The user's decision for a web wallpaper.
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
@@ -15,6 +18,50 @@ pub struct Grant {
     pub files: String,
     pub allowed: Feeds,
     pub internet: bool,
+}
+
+impl Grant {
+    /// Turn the permission called `key` on or off. False if there is none by that name.
+    pub fn switch(&mut self, key: &str, on: bool) -> bool {
+        let permission = match key {
+            "internet" => &mut self.internet,
+            "system" => &mut self.allowed.system,
+            "music" => &mut self.allowed.music,
+            "audio" => &mut self.allowed.audio,
+            "volume" => &mut self.allowed.volume,
+            _ => return false,
+        };
+        *permission = on;
+        true
+    }
+}
+
+/// A folder that notes the wallpapers whose permissions changed until the settings are saved, with an
+/// empty file for each, which even a full disk has room for. At the next start they are allowed
+/// nothing, so that settings that couldn't be saved don't bring back what the user took away.
+#[derive(Default)]
+pub struct Revoked(pub PathBuf);
+
+impl Revoked {
+    fn note(&self, id: &str) -> PathBuf {
+        self.0.join(hash::sha256(id.as_bytes()))
+    }
+
+    pub fn add(&self, id: &str) -> io::Result<()> {
+        std::fs::create_dir_all(&self.0)?;
+        std::fs::write(self.note(id), "")
+    }
+
+    /// Whether `id` is noted, or may be: a note that can't be looked up counts.
+    pub fn has(&self, id: &str) -> bool {
+        self.note(id).try_exists().unwrap_or(true)
+    }
+
+    /// Forget them all, now that the settings are saved. If that fails they are allowed nothing at the
+    /// next start either, which is safe.
+    pub fn clear(&self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 fn matches_files(grant: &Grant, files: &str) -> bool {
